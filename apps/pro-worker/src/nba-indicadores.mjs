@@ -9,14 +9,16 @@ import { EQUIPOS } from './equipos-calculo.mjs';
 import { guardarCajas } from './equipos.mjs';
 import { FICHEROS_PARTIDO, columnas, descargar, equiposPartido, ficheroCalendario, ficheroEquipos, ficherosTotales, juegosCalendario, porPartido, publicado, totalesJugadores } from './nba-abiertos.mjs';
 import { temporadaJugadores } from './nba-datos.mjs';
+import { medirNba } from './nba-hoy.mjs';
 import { ajustarRival } from './rival.mjs';
 
 const ANYO = Number(TEMPORADA.slice(0, 4)) + 1; // 2026-27 → 2027
 const CRUCES = { jugadores: [`nba_crosswalk/nba_player_crosswalk_${ANYO}.parquet`, ['espn_athlete_id', 'nba_player_id']], partidos: [`nba_crosswalk/nba_schedule_crosswalk_${ANYO}.parquet`, ['espn_game_id', 'nba_game_id']] };
 const TOTALES = ficherosTotales(ANYO); const PARTIDO = Object.fromEntries(Object.entries(FICHEROS_PARTIDO).map(([k, [carpeta, nombre, cols]]) => [k, [`${carpeta}/${nombre}_${ANYO}.parquet`, cols]]));
 const bajar = async (lista) => Object.fromEntries(await Promise.all(Object.entries(lista).map(async ([k, [ruta, cols]]) => { const b = await descargar(ruta); if (!b) throw new Error(`no está ${ruta}`); return [k, await columnas(b, cols)]; })));
-// Cuándo se publicó lo último de lo que se usa: cambia si hay algo nuevo.
-export const ultimaPublicacion = async () => new Date(Math.max(...await Promise.all([...Object.values(TOTALES), ...Object.values(PARTIDO), ...Object.values(CRUCES), ...['nba', 'ncaab'].map((d) => ficheroEquipos(d, ANYO))].map(([ruta]) => publicado(ruta))))).toISOString();
+// Cuándo se publicó lo último de lo que se usa: cambia si hay algo nuevo. CALCULO: súbelo al cambiar lo que se mide, para que se mida otra vez al arrancar.
+const CALCULO = 2;
+export const ultimaPublicacion = async () => `${CALCULO}|${new Date(Math.max(...await Promise.all([...Object.values(TOTALES), ...Object.values(PARTIDO), ...Object.values(CRUCES), ...['nba', 'ncaab'].map((d) => ficheroEquipos(d, ANYO))].map(([ruta]) => publicado(ruta))))).toISOString()}`;
 
 async function cargar() {
   const cruces = await bajar(CRUCES); const deEspn = new Map(); const partidoEspn = new Map();
@@ -40,15 +42,18 @@ async function medir(deporte) {
   return { casos: r.casos, indicadores: r.usados.length, error: Object.fromEntries(Object.entries(r.mercados).map(([m, x]) => [m, x.error])) };
 }
 
-// Equipos: guarda lo que hicieron en los partidos de esta temporada y mide con ella y las tres anteriores cuánto cuenta cada cosa en el partido de hoy (rival.mjs). La cuarta hacia atrás solo sirve de punto de partida: sin estadísticas.
-const ANTERIORES = 4;
+// Equipos: guarda lo que hicieron en los partidos de esta temporada y mide con ella y las anteriores cuánto cuenta cada cosa en el partido de hoy. NBA (nba-hoy.mjs): desde 2020-21, con lo que hizo cada jugador. NCAA (rival.mjs): las tres anteriores. En las dos, la primera solo sirve de punto de partida.
+const PRIMERA = { nba: 2020, ncaab: ANYO - 4 };
+const JUGADORES = ['minutes', 'points', 'field_goals_attempted', 'three_point_field_goals_attempted', 'free_throws_attempted', 'rebounds', 'assists', 'steals', 'blocks', 'turnovers', 'plus_minus']; // en el orden de APORTA (nba-hoy.mjs)
 async function equipos(deporte) {
   const temporadas = []; let guardados = 0; const trae = async (ruta) => { const b = await descargar(ruta); if (!b) throw new Error(`no está ${ruta}`); return b; };
-  for (let t = ANYO - ANTERIORES; t <= ANYO; t++) {
-    const [calendario, cols] = ficheroCalendario(deporte, t); const juegos = juegosCalendario(await columnas(await trae(calendario), cols), EQUIPOS[deporte].periodos); if (!juegos.length) throw new Error(`${calendario}: ningún partido con sus periodos`); if (t === ANYO - ANTERIORES) { temporadas.push({ juegos, cajas: [] }); continue; }
-    const [ruta, suyas, opcionales] = ficheroEquipos(deporte, t); const cajas = equiposPartido(await columnas(await trae(ruta), suyas, opcionales)); if (t === ANYO) guardados = await guardarCajas(pool, deporte, cajas.map((f) => ({ partido_id: f.partido, equipo_id: f.equipo, datos: f.e }))); temporadas.push({ juegos, cajas });
+  for (let t = PRIMERA[deporte]; t <= ANYO; t++) {
+    const [calendario, cols] = ficheroCalendario(deporte, t); const juegos = juegosCalendario(await columnas(await trae(calendario), cols), EQUIPOS[deporte].periodos); if (!juegos.length) throw new Error(`${calendario}: ningún partido con sus periodos`); if (deporte === 'ncaab' && t === PRIMERA.ncaab) { temporadas.push({ juegos, cajas: [] }); continue; }
+    const [ruta, suyas, opcionales] = ficheroEquipos(deporte, t); const cajas = equiposPartido(await columnas(await trae(ruta), suyas, opcionales)); if (t === ANYO) guardados = await guardarCajas(pool, deporte, cajas.map((f) => ({ partido_id: f.partido, equipo_id: f.equipo, datos: f.e })));
+    const filas = []; if (deporte === 'nba') { const j = await columnas(await trae(`espn_nba_player_boxscores/player_box_${t}.parquet`), ['game_id', 'athlete_id', 'team_id', ...JUGADORES]); for (let i = 0; i < j.n; i++) if (Number(j.minutes[i]) > 0) filas.push({ partido: Number(j.game_id[i]), jugador: Number(j.athlete_id[i]), equipo: Number(j.team_id[i]), v: JUGADORES.map((k) => Number(j[k][i] ?? 0) || 0) }); }
+    temporadas.push({ juegos, cajas, filas });
   }
-  const r = ajustarRival(deporte, temporadas); if (r.modelo) await q('INSERT INTO tendencia_pesos (deporte, casos, mercados) VALUES ($1, $2, $3) ON CONFLICT (deporte) DO UPDATE SET creado = now(), casos = EXCLUDED.casos, mercados = EXCLUDED.mercados', [`${deporte}-rival`, r.casos, JSON.stringify(r.modelo)]);
+  const r = deporte === 'nba' ? medirNba(temporadas) : ajustarRival(deporte, temporadas); if (r.modelo) await q('INSERT INTO tendencia_pesos (deporte, casos, mercados) VALUES ($1, $2, $3) ON CONFLICT (deporte) DO UPDATE SET creado = now(), casos = EXCLUDED.casos, mercados = EXCLUDED.mercados', [`${deporte}-rival`, r.casos, JSON.stringify(r.modelo)]);
   return { guardados, partidos: temporadas.at(-1).juegos.length, casos: r.casos, error: r.error };
 }
 

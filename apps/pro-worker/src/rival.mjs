@@ -1,4 +1,4 @@
-// Baloncesto (NBA y NCAA): lo que va a pasar hoy entre dos equipos concretos. La fuerza y el tono (seguir) sirven también para los demás deportes (cruces.mjs). Cuentan el rival, quién juega en casa o si es campo neutral, el ritmo de los dos y todos sus indicadores (indicadores-equipo.mjs).
+// Baloncesto universitario (NCAA): lo que va a pasar hoy entre dos equipos concretos. La NBA tiene el suyo (nba-hoy.mjs), que usa de aquí la fuerza y el tono. La fuerza y el tono (seguir) sirven también para los demás deportes (cruces.mjs). Cuentan el rival, quién juega en casa o si es campo neutral, el ritmo de los dos y todos sus indicadores (indicadores-equipo.mjs).
 // 1) Cada equipo tiene una fuerza (cuánto le saca a un rival medio) y un tono (cuántos puntos hay en sus partidos), sacados de todos los partidos de la temporada a la vez: ganar de 20 a uno flojo no vale lo que ganar de 20 a uno bueno.
 //    Se empieza con lo que quedó de la temporada anterior, que pesa cada vez menos. 2) Encima, lo que sus indicadores dicen de más, y el descanso. 3) De ahí salen el partido y cada mitad o cuarto.
 // Cuánto cuenta cada cosa lo mide ajustarRival() con las temporadas anteriores y esta, y se repite cada día. Lógica pura.
@@ -31,8 +31,8 @@ export function resolverPlana(A, K, z, n) {
 
 // Sigue una temporada día a día. juegos: [{ id, inicio, equipos: [local, visitante], q, neutral }] en orden. que: 'dif' (local menos visitante) o 'suma', sin prórrogas. arranque: lo que devolvió la temporada anterior.
 // Devuelve { antes: Map id → lo que se esperaba antes de jugarse, primera: Set de equipos, fuerza: { equipo: n }, media, casa, flojos, paso }. hasta: el día de hoy. seguido = false: solo el final, sin `antes`.
-export function seguir(juegos, deporte, que, arranque = null, { minimo = MINIMO_TEMPORADA, hasta = null, seguido = true } = {}) {
-  const c = SISTEMAS[deporte][que]; const dif = que === 'dif'; const base = arranque ?? { fuerza: null, media: c.media ?? 0, casa: c.casa ?? 0, flojos: c.flojos }; const previa = base.fuerza;
+export function seguir(juegos, deporte, que, arranque = null, { minimo = MINIMO_TEMPORADA, hasta = null, seguido = true, sistema = SISTEMAS[deporte][que] } = {}) {
+  const c = sistema; const dif = que === 'dif'; const base = arranque ?? { fuerza: null, media: c.media ?? 0, casa: c.casa ?? 0, flojos: c.flojos }; const previa = base.fuerza;
   const n = new Map(); for (const j of juegos) for (const e of j.equipos) n.set(e, (n.get(e) ?? 0) + 1);
   const primera = new Set([...(previa ? Object.keys(previa).map(Number) : []), ...[...n].filter(([, x]) => x >= minimo).map(([e]) => e)]); const ids = [...primera].sort((a, b) => a - b); const ix = new Map(ids.map((e, i) => [e, i]));
   const T = ids.length; const P = T + 2; const OTRO = T; const FIJO = T + 1; // FIJO: la ventaja de campo en 'dif' y la media en 'suma'
@@ -110,13 +110,12 @@ export function ajustarRival(deporte, temporadas) {
 const pasa = (m, c) => Object.fromEntries(['dif', 'suma'].map((q) => [q, c.base[q] + aplica(m[q], juntar(...c.rasgos, signoDe[q], c.base[q], m.medias))]));
 
 // Para los partidos que vienen. juegos y cajas: los de esta temporada, ya jugados. Devuelve ({ local, visitante, inicio, neutral }) → { FG: { dif, suma, menos, gana }, H1: … }, o null si no se conoce a ninguno de los dos.
-// ajuste: { dif, suma } que se añade a lo que se espera; en la NBA, por los que no juegan hoy (bajas-nba.mjs).
 // Mientras uno de los dos lleva menos de 5 partidos, o no es de primera, cuentan solo la fuerza y el tono, sin los indicadores.
 export function pronosticar(deporte, modelo, { juegos, cajas }, ahora = Date.now()) {
   const op = { minimo: MINIMO_ACTUAL, hasta: dia(ahora) }; const s = { dif: seguir(juegos, deporte, 'dif', modelo.arranque.dif, { ...op, seguido: false }), suma: seguir(juegos, deporte, 'suma', modelo.arranque.suma, op) }; const h = historiales(cajas); const cuantos = new Map(); for (const j of juegos) for (const e of j.equipos) cuantos.set(e, (cuantos.get(e) ?? 0) + 1);
-  return ({ local, visitante, inicio, neutral, ajuste = null }) => {
+  return ({ local, visitante, inicio, neutral }) => {
     const es = [local, visitante]; if (!es.some((e) => s.dif.primera.has(e))) return null; const de = (q, e) => s[q].fuerza[e] ?? s[q].flojos; const base = { dif: de('dif', local) - de('dif', visitante) + (neutral ? 0 : s.dif.casa), suma: de('suma', local) + de('suma', visitante) + s.suma.media + s.suma.paso };
-    const hs = es.map((e) => h.get(e)); const conTodo = es.every((e, k) => s.dif.primera.has(e) && cuantos.get(e) >= PREVIOS && hs[k]?.inicios.length >= 3); const p = conTodo ? pasa(modelo, { rasgos: hs.map((x) => rasgos(x, x.inicios.length, +new Date(inicio))), base }) : base; const { dif, suma: total } = { dif: p.dif + (ajuste?.dif ?? 0), suma: p.suma + (ajuste?.suma ?? 0) };
+    const hs = es.map((e) => h.get(e)); const conTodo = es.every((e, k) => s.dif.primera.has(e) && cuantos.get(e) >= PREVIOS && hs[k]?.inicios.length >= 3); const p = conTodo ? pasa(modelo, { rasgos: hs.map((x) => rasgos(x, x.inicios.length, +new Date(inicio))), base }) : base; const { dif, suma: total } = p;
     return Object.fromEntries(Object.entries(modelo.partes).map(([a, x]) => [a, enParte(x, dif, total)]));
   };
 }

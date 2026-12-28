@@ -137,7 +137,7 @@ const Barra = ({ ancho, texto, marca, clase }) => (
 function Fila({ linea, marcha = null, ou = null, nombre = null, p, holgura = null, cumplidos = null, de, rachas = null, cuota = null, casa, barra = null, children }) {
   return (
     <><div className="pro-fila-p">
-      <b className="l pro-num">{linea}{marcha && <><small className={marcha.sentido > 0 ? 'sube' : marcha.sentido < 0 ? 'baja' : ''}>{marcha.distancia}</small>{ou && <small className="ou">{ou}</small>}<small className="camino">{marcha.camino}</small></>}</b>{nombre && <span className="n">{nombre}</span>}{p !== null && <span className="p">P. {pct(p)}</span>}
+      <b className="l pro-num">{linea}{marcha && <>{marcha.distancia && <small className={marcha.sentido > 0 ? 'sube' : marcha.sentido < 0 ? 'baja' : ''}>{marcha.distancia}</small>}{ou && <small className="ou">{ou}</small>}<small className="camino">{marcha.camino}</small></>}</b>{nombre && <span className="n">{nombre}</span>}{p !== null && <span className="p">P. {pct(p)}</span>}
       {holgura !== null && <span className="h">H. {holgura.toFixed(1)}</span>}
       {cumplidos !== null && <span className="c">✅{cumplidos}/{de}</span>}
       {rachas && <span className="c">{rachas}</span>}

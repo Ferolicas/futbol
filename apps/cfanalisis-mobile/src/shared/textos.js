@@ -35,7 +35,11 @@ const marcha = (r, meta, margen = false) => {
   return { sentido, distancia: `${sentido > 0 ? '▲' : sentido < 0 ? '▼' : ''}${Math.abs(d).toFixed(1)}`, camino: `${n(r.promedio)} → ${n(r.ahora)}` };
 };
 export const textoMarcha = (r, deporte) => marcha(r, acabaEnMedio(r.mercado, deporte) ? r.escalon - 0.5 : r.escalon);
-export const textoMarchaEquipo = (r) => (r.mercado === 'handicap' ? marcha(r, -Number(r.linea), true) : marcha(r, Number(r.linea)));
+// Equipos: la línea es lo que se espera hoy (el ,5 justo debajo) y debajo va su promedio en la temporada ("promedio 118.8"). Los picks de antes, con la línea sacada del promedio, se quedan como estaban.
+export const textoMarchaEquipo = (r) => {
+  const margen = r.mercado === 'handicap'; const meta = margen ? 0 - Number(r.linea) : Number(r.linea); if (r.ahora == null || r.promedio == null || Math.floor(r.ahora - 0.5) + 0.5 !== meta) return marcha(r, meta, margen);
+  return { sentido: 0, distancia: null, camino: `promedio ${margen && r.promedio > 0 ? '+' : ''}${r.promedio.toFixed(1)}` };
+};
 // Fútbol: igual, en equipos y en jugadores (los hándicaps, por su margen).
 export const HANDICAP_FUT = new Set([4, 19, 56, 81]);
 export const textoMarchaFutbol = (r) => (HANDICAP_FUT.has(r.mercado_id) ? marcha(r, -Number(r.linea), true) : marcha(r, Number(r.linea)));

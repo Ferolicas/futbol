@@ -1,4 +1,4 @@
-// Líneas fijas de los equipos: en cada mercado y parte del partido, el .5 que queda justo debajo del promedio del equipo en la temporada. Solo por encima. En la línea no cuentan el rival de hoy ni la casa; lo que se espera hoy (`ahora`) y quién gana salen, en NBA, NCAA, NFL, NCAAF y MLB, de rival.mjs y cruces.mjs, que sí cuentan el rival. Lógica pura.
+// Líneas de los equipos: en cada mercado y parte del partido, el .5 que queda justo debajo de lo que se espera hoy (`ahora`). Solo por encima. Lo que se espera hoy y quién gana salen de rival.mjs y cruces.mjs, que cuentan el rival; sin ellos, del nivel del equipo. Su promedio en la temporada va aparte. La casa no cuenta. Lógica pura.
 import { lineaDeValores, media, medioPunto } from './lineas-fijas.mjs';
 import { MODELOS, cambios } from './tendencia.mjs';
 
@@ -30,16 +30,20 @@ export function juegosDe(partidos, filas, { periodos }) {
 export const puntosDe = (juego, k, ambito, { ambitos }) => suma(ambitos[ambito].map((i) => juego.q[k][i])) + (ambito === 'FG' ? juego.extra[k] : 0);
 
 const LINEA = { handicap: medioPunto, ganador: () => 1 }; const deTotal = (promedio) => (promedio >= 0.5 ? medioPunto(promedio) : null);
+// Un mercado con la línea de lo que se espera hoy (ahora) y cómo le ha ido con ella en la temporada. linea: null si no tiene (no llega a 0,5) y en el ganador.
+export function conLinea(l, ahora) {
+  const hoy = ahora === null ? null : Math.round(ahora * 10) / 10 || 0; const x = lineaDeValores(l.valores, () => (LINEA[l.mercado] ?? deTotal)(hoy), hoy);
+  return { ...l, ...x, linea: !x || l.mercado === 'ganador' ? null : l.mercado === 'handicap' ? 0 - x.linea : x.linea };
+}
 // El nivel de hoy en cada mercado, con lo que hace de media el equipo en esa parte (a), lo que le hacen (b) y cuánto han cambiado los dos (ca, cb). x: su promedio en ese mercado.
 const AHORA = { total_equipo: ({ a, ca }) => a * ca, total_partido: ({ a, b, ca, cb }) => a * ca + b * cb, handicap: ({ a, b, ca, cb }) => a * ca - b * cb, ambos: ({ x, a, b, ca, cb }) => x + (a * (ca - 1) + b * (cb - 1)) / 2 };
-// totales: Map "partido|equipo" → lo que sumaron sus jugadores (totalesDe, equipos.mjs). El ganador sale siempre, con lo que lleva ganado: a quién se le pone lo decide equipos-picks.mjs. Todas las líneas de un equipo: [{ mercado, ambito, lado, linea, de, cumplidos, racha_max, racha_fallo, racha, promedio, ahora }]. En el hándicap, promedio y ahora son su diferencia con el rival y la línea, el hándicap que se le da (gana de 4,5 → −4,5).
+// totales: Map "partido|equipo" → lo que sumaron sus jugadores (totalesDe, equipos.mjs). El ganador sale siempre, con lo que lleva ganado: a quién se le pone lo decide equipos-picks.mjs. Todos los mercados de un equipo, con la línea que tendrían sin contar el rival: [{ mercado, ambito, lado, valores, linea, de, cumplidos, racha_max, racha_fallo, racha, promedio, ahora }]. En el hándicap, promedio y ahora son su diferencia con el rival y la línea, el hándicap que se le da (gana de 4,5 → −4,5).
 export function lineasEquipo(equipo, juegos, cfg, deporte, totales = new Map()) {
   const suyos = juegos.flatMap((j) => { const k = j.equipos.indexOf(equipo); return k < 0 ? [] : [[j, k]]; });
   const cambio = (deQuien) => cambios(MODELOS[deporte].equipo, suyos.map(([j, k]) => ({ ...totales.get(`${j.id}|${j.equipos[deQuien(k)]}`), pts: puntosDe(j, deQuien(k), 'FG', cfg) }))).pts; const ca = cambio((k) => k); const cb = cambio((k) => 1 - k);
   return Object.keys(cfg.ambitos).flatMap((ambito) => Object.keys(VALOR_EQUIPO).flatMap((mercado) => {
     if (mercado === 'ganador' && !AMBITOS_GANADOR.includes(ambito)) return [];
     const puntos = suyos.map(([j, k]) => [puntosDe(j, k, ambito, cfg), puntosDe(j, 1 - k, ambito, cfg)]); const x = puntos.map(([a, b]) => VALOR_EQUIPO[mercado](a, b)).filter((n) => n !== null); if (!x.length) return [];
-    const l = lineaDeValores(x, LINEA[mercado] ?? deTotal, AHORA[mercado]?.({ x: media(x), a: media(puntos.map(([a]) => a)), b: media(puntos.map(([, b]) => b)), ca, cb }) ?? null); if (!l) return [];
-    return [{ mercado, ambito, lado: mercado === 'ganador' ? 'favorito' : 'over', ...l, linea: mercado === 'ganador' ? null : mercado === 'handicap' ? 0 - l.linea : l.linea }];
+    return [conLinea({ mercado, ambito, lado: mercado === 'ganador' ? 'favorito' : 'over', valores: x }, AHORA[mercado]?.({ x: media(x), a: media(puntos.map(([a]) => a)), b: media(puntos.map(([, b]) => b)), ca, cb }) ?? null)];
   }));
 }

@@ -6,6 +6,7 @@ import { hoyMlb } from './beisbol-abiertos.mjs';
 import { hoyUniversitario } from './beisbol-universitario.mjs';
 import { hoyNcaah, hoyNhl } from './hockey-abiertos.mjs';
 import { CALCULO, CRUCES, pronosticarCruces } from './cruces.mjs';
+import { APORTA, pronosticarNba } from './nba-hoy.mjs';
 import { pronosticar } from './rival.mjs';
 
 // Tablas de cada deporte. En las de los deportes de ESPN hay varios: suyo es la condición que los separa.
@@ -23,7 +24,7 @@ export async function totalesDe(deporte, temporada) {
   return new Map(rows.map((r) => [`${r.partido_id}|${r.equipo_id}`, r]));
 }
 
-// Lo que se espera hoy en un partido, contando el rival (rival.mjs en baloncesto y cruces.mjs en los demás), con todos los partidos terminados de la temporada. null si aún no se ha medido cuánto cuenta cada cosa. Se guarda hasta que acabe otro partido, cambie el día o se vuelva a medir.
+// Lo que se espera hoy en un partido, contando el rival (nba-hoy.mjs en la NBA, rival.mjs en la NCAA y cruces.mjs en los demás), con todos los partidos terminados de la temporada. null si aún no se ha medido cuánto cuenta cada cosa. Se guarda hasta que acabe otro partido, cambie el día o se vuelva a medir.
 const pronosticos = new Map();
 // Lo que cambia ese día en cada deporte: quién sale, los que faltan, el descanso, el estadio… p: { equipos, inicio, anteriores, neutral, abridores, qb, bajas }.
 const HOY = { nfl: (x, p) => hoyAmericano('nfl', x, p), ncaaf: (x, p) => hoyAmericano('ncaaf', x, p), mlb: hoyMlb, ncaabe: hoyUniversitario, nhl: hoyNhl, ncaah: (_, p) => hoyNcaah(p) };
@@ -40,7 +41,8 @@ export async function pronosticoDe(deporte, temporada) {
     const de = (p) => { const inicio = new Date(p.inicio).getTime(); const equipos = [p.local, p.visitante]; return cruce({ ...p, hoy: HOY[deporte](m.mercados.extra, { ...p, equipos, inicio, anteriores: equipos.map((e) => ultimo.get(e)) }) }); }; pronosticos.set(deporte, { clave, de }); return de;
   }
   const cajas = juegos.flatMap((j) => { const d = j.equipos.map((x) => datos.get(`${j.id}|${x}`)); return d.every(Boolean) ? [0, 1].map((k) => ({ partido: j.id, equipo: j.equipos[k], inicio: j.inicio, e: d[k], r: d[1 - k] })) : []; });
-  const de = pronosticar(deporte, m.mercados, { juegos, cajas }); pronosticos.set(deporte, { clave, de }); return de;
+  let de; if (m.mercados.nba) { const { rows } = await q(`SELECT jp.partido_id, jp.jugador_id, jp.equipo_id, ${APORTA.map((k) => `COALESCE(jp.${k}, 0)::float8 AS ${k}`).join(', ')} FROM jugador_partido jp JOIN partidos p ON p.id = jp.partido_id WHERE p.estado = 'final' AND p.temporada = $1 AND jp.minutos > 0`, [temporada]); de = pronosticarNba(m.mercados, { juegos, cajas, filas: rows.map((r) => ({ partido: r.partido_id, jugador: r.jugador_id, equipo: r.equipo_id, v: APORTA.map((k) => r[k]) })) }); } else de = pronosticar(deporte, m.mercados, { juegos, cajas });
+  pronosticos.set(deporte, { clave, de }); return de;
 }
 // Guarda lo que hizo cada equipo. filas: [{ partido_id, equipo_id, datos }]. Lo que ya había y no viene ahora se queda.
 export async function guardarCajas(db, deporte, filas) {
