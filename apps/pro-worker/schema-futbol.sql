@@ -211,10 +211,10 @@ ALTER TABLE fut_partidos ADD COLUMN IF NOT EXISTS nota_ok boolean NOT NULL DEFAU
 
 -- Lo que se espera hoy, para la holgura: en los de equipo, los goles (córners, tarjetas…) del pronóstico, o su diferencia en los hándicaps; en los de jugador, su nivel (nba-calculo.mjs, nivel).
 ALTER TABLE fut_recomendaciones ADD COLUMN IF NOT EXISTS esperado numeric;
-ALTER TABLE fut_recomendaciones_jugador ADD COLUMN IF NOT EXISTS esperado numeric;
+ALTER TABLE fut_recomendaciones_jugador ADD COLUMN IF NOT EXISTS esperado numeric, ALTER COLUMN linea TYPE numeric;
 
--- Líneas fijas (futbol-lineas.mjs): en cada mercado, la que queda justo debajo del promedio del equipo o del jugador en esa competición. Sin probabilidad; la cuota, solo si la casa da esa misma línea. 'sin_valor': dejó de ser su línea antes de empezar.
--- Rachas, en partidos seguidos cumpliéndola; promedio de la temporada y ahora (sus últimos 5 partidos), con un decimal. equipo_id: de quién es la línea, también las del partido.
+-- fija: líneas de futbol-lineas.mjs, en cada mercado la que queda justo debajo de lo que se espera hoy (ahora). Sin probabilidad ni cuota. 'sin_valor': dejó de ser su línea antes de empezar.
+-- Rachas, en partidos seguidos cumpliéndola; promedio de la temporada en esa competición y ahora (lo que se espera hoy), con un decimal. equipo_id: de quién es la línea, también las del partido.
 ALTER TABLE fut_recomendaciones ALTER COLUMN probabilidad DROP NOT NULL, ALTER COLUMN cuota DROP NOT NULL, ADD COLUMN IF NOT EXISTS equipo_id integer REFERENCES fut_equipos(id),
   ADD COLUMN IF NOT EXISTS fija boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS racha_max integer, ADD COLUMN IF NOT EXISTS racha_fallo integer, ADD COLUMN IF NOT EXISTS racha integer, ADD COLUMN IF NOT EXISTS promedio real, ADD COLUMN IF NOT EXISTS ahora real,
   DROP CONSTRAINT IF EXISTS fut_recomendaciones_tipo_check, ADD CONSTRAINT fut_recomendaciones_tipo_check CHECK (tipo IN ('frecuencia','casa','temporada','modelo','fija')),

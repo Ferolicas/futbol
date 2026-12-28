@@ -1,5 +1,5 @@
-// Jugadores de baloncesto (NBA y NCAA): mercados y líneas fijas. Cada jugador solo con sus propios partidos de la temporada. Lógica pura.
-import { lineaDeValores, media } from './lineas-fijas.mjs';
+// Jugadores de baloncesto (NBA y NCAA): mercados y líneas. Cada jugador solo con sus propios partidos de la temporada. Lógica pura.
+import { lineaDeHoy, lineaDeValores, media, siONo } from './lineas-fijas.mjs';
 import { cambiosBaloncesto } from './indicadores-baloncesto.mjs';
 
 export const PESOS = [0.15, 0.35, 0.5]; // temporada, últimos 10, últimos 5 (pesos fijados por el dueño; los usan los equipos)
@@ -44,25 +44,15 @@ export const cuartosSQL = (alias, pre = '') => `LEFT JOIN LATERAL (SELECT ${[1, 
 const tramos = (x) => [x, x.slice(-10), x.slice(-5)];
 export const nivel = (x) => ({ mu: tramos(x).reduce((s, v, i) => s + PESOS[i] * media(v), 0) });
 
-// ───────── líneas fijas (escalones fijados por el dueño) ─────────
-// En cada mercado, el escalón más alto al que llega su promedio de la temporada: en puntos, 18,9 → 15 y 20,01 → 20. Si no llega al primero, no tiene línea en ese mercado.
-// Las acabadas en ,5 son líneas de más de: 16,5 se cumple con 17.
-const escalones = (desde, hasta, paso = 1) => Array.from({ length: (hasta - desde) / paso + 1 }, (_, i) => desde + i * paso);
-const por = (partes, mercado, lista) => Object.fromEntries(partes.map((p) => [p + mercado, lista]));
-const COMBO = escalones(5, 50, 5); const DEFENSA = escalones(1, 8); const REBOTES = escalones(1, 18); const CUARTOS = ['q1', 'q2', 'q3', 'q4']; const MITADES = ['h1', 'h2'];
-const LA_MITAD = 0.5; // doble doble y triple doble: si lo ha hecho en la mitad de sus partidos o más
-const PARTIDO = { pts: escalones(5, 30, 5), reb: REBOTES, ast: escalones(2, 9), tpm: escalones(1, 15), stl: DEFENSA, blk: DEFENSA };
-const POR_MITADES = { ...por(MITADES, 'pts', escalones(1.5, 30.5)), ...por(MITADES, 'reb', REBOTES), ...por(MITADES, 'ast', escalones(1.5, 15.5)) };
-const SI_O_NO = { dd: [LA_MITAD], td: [LA_MITAD] };
-export const ESCALONES = {
-  nba: { ...PARTIDO, sb: DEFENSA, pra: COMBO, pr: COMBO, pa: COMBO, ar: COMBO, ...por(CUARTOS, 'pts', escalones(1.5, 8.5)), ...por(CUARTOS, 'reb', REBOTES), ...por(CUARTOS, 'ast', [1, 3, 5]), ...POR_MITADES, ...SI_O_NO },
-  // NCAA: igual, sin cuartos (se juega a dos mitades) y con el PRA como único combinado, que en la casa es una sola línea de más o menos: el promedio sin decimales, menos medio punto (27,4 → 26,5).
-  ncaab: { ...PARTIDO, pra: null, ...POR_MITADES, ...SI_O_NO },
+// ───────── líneas ─────────
+// En cada mercado, el ,5 que queda justo debajo de lo que se espera de él hoy (lineaDeHoy): 26,3 → 25,5, que se cumple con 26. Debajo se enseña su promedio.
+// Desde cuánto sale cada mercado (los mínimos que puso el dueño): basta con que llegue su promedio de la temporada o lo que se espera de él hoy. Los de sí o no, si lo ha hecho en la mitad de sus partidos o más.
+const por = (partes, mercado, desde) => Object.fromEntries(partes.map((p) => [p + mercado, desde])); const CUARTOS = ['q1', 'q2', 'q3', 'q4']; const MITADES = ['h1', 'h2'];
+const PARTIDO = { pts: 5, reb: 1, ast: 2, tpm: 1, stl: 1, blk: 1 }; const POR_MITADES = { ...por(MITADES, 'pts', 1.5), ...por(MITADES, 'reb', 1), ...por(MITADES, 'ast', 1.5) }; const SI_O_NO = { dd: 0.5, td: 0.5 };
+export const DESDE = {
+  nba: { ...PARTIDO, sb: 1, pra: 5, pr: 5, pa: 5, ar: 5, ...por(CUARTOS, 'pts', 1.5), ...por(CUARTOS, 'reb', 1), ...por(CUARTOS, 'ast', 1), ...POR_MITADES, ...SI_O_NO },
+  ncaab: { ...PARTIDO, pra: 1, ...POR_MITADES, ...SI_O_NO }, // sin cuartos (se juega a dos mitades) y con el PRA como único combinado
 };
-export function lineaFija(mercado, promedio, deporte = 'nba') {
-  const lista = ESCALONES[deporte][mercado]; if (!lista) return promedio >= 1 ? Math.floor(promedio) - 0.5 : null;
-  const linea = lista.findLast((n) => promedio >= n) ?? null; return linea !== null && MERCADOS[mercado].binario ? 1 : linea;
-}
 // Todas las líneas de un jugador: [{ mercado, linea, escalon, de, cumplidos, racha_max, racha_fallo, racha, promedio, ahora }] (lineaDeValores). escalon: lo que tiene que hacer para cumplirla. Un partido sin jugada a jugada (con_partes) no cuenta en los cuartos ni en las mitades.
 // fotos y pesos: para la tendencia con todos los indicadores (temporadaJugadores). hoy: lo que se espera de él en el partido (jugadores-hoy.mjs), que manda en el `ahora`. trozos: qué parte de lo que hace un jugador cae en cada cuarto o mitad (trozosDe).
 const FIAR = 40; // partidos para fiarse de su propio reparto por cuartos y mitades: en pocos partidos es sobre todo azar
@@ -72,10 +62,10 @@ export function trozosDe(jugadores) {
 }
 export function lineasDe(historial, deporte = 'nba', { fotos = [], pesos = null, hoy = null, trozos = null } = {}) {
   const conPartes = historial.filter((h) => h.con_partes); const cambio = cambiosBaloncesto(deporte, historial, fotos, pesos, hoy); const suya = (k) => media(serie(k, historial));
-  return Object.keys(ESCALONES[deporte]).flatMap((mercado) => {
+  return Object.keys(DESDE[deporte]).flatMap((mercado) => {
     const { parte, binario, de } = MERCADOS[mercado]; const x = serie(mercado, parte ? conPartes : historial); if (!x.length) return [];
     const ahora = binario ? null : (parte ? (trozos?.[mercado] ? (media(x) * x.length + FIAR * suya(de[0]) * trozos[mercado]) / (x.length + FIAR) : media(x)) * cambio[de[0]] : de.reduce((a, k) => a + suya(k) * cambio[k], 0)); // en los cuartos y las mitades, lo que cambia en el partido entero
-    const l = lineaDeValores(x, (promedio) => lineaFija(mercado, promedio, deporte), ahora);
+    const l = binario ? lineaDeValores(x, siONo, null) : lineaDeHoy(x, ahora, { desde: DESDE[deporte][mercado] });
     return l ? [{ mercado, escalon: Math.ceil(l.linea), ...l }] : [];
   });
 }

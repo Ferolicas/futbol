@@ -1,10 +1,10 @@
 // O/U: la casa da una sola línea de más o menos por mercado, y aquí se decide el lado. O si el nivel de hoy (ahora, tendencia.mjs: su promedio con lo que ha cambiado en todos los indicadores) queda por encima de esa línea; si no, U.
-// No cambia las líneas fijas: va guardado en la misma fila. Jugadores (todos los mercados con esa línea) y puntos, goles, córners y tarjetas de cada equipo; en la NBA, también los puntos del partido y ambos equipos anotan.
+// No cambia las líneas: va guardado en la misma fila. Jugadores (todos los mercados con esa línea) y puntos, goles, córners y tarjetas de cada equipo; en la NBA, también los puntos del partido y ambos equipos anotan.
 import { q } from './db.mjs';
 import { buscarJugador } from './espn-deportes.mjs';
 
 const SIN = { ou: null, ou_linea: null, ou_cuota: null }; const deMedio = (n) => Number.isFinite(n) && Math.abs(n % 1) === 0.5; // las enteras devuelven la apuesta
-// l: línea fija ({ promedio, ahora }); casa: { linea, over, under } o nada si la casa no la da. Si hoy está justo en la línea, decide el promedio.
+// l: su línea ({ promedio, ahora }); casa: { linea, over, under } o nada si la casa no la da. Si hoy está justo en la línea, decide el promedio.
 export function conOU(l, casa) {
   if (!casa || l.ahora === null || l.ahora === undefined || !deMedio(casa.linea)) return SIN; const ou = (l.ahora === casa.linea ? l.promedio : l.ahora) > casa.linea ? 'O' : 'U';
   return { ou, ou_linea: casa.linea, ou_cuota: (ou === 'O' ? casa.over : casa.under) ?? null };

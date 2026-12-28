@@ -1,5 +1,5 @@
 // Líneas de los equipos: en cada mercado y parte del partido, el .5 que queda justo debajo de lo que se espera hoy (`ahora`). Solo por encima. Lo que se espera hoy y quién gana salen de rival.mjs y cruces.mjs, que cuentan el rival; sin ellos, del nivel del equipo. Su promedio en la temporada va aparte. La casa no cuenta. Lógica pura.
-import { lineaDeValores, media, medioPunto } from './lineas-fijas.mjs';
+import { lineaDeHoy, lineaDeValores, media } from './lineas-fijas.mjs';
 import { MODELOS, cambios } from './tendencia.mjs';
 
 // Partes del partido: los periodos que suman, empezando en 0. FG: el partido entero con la prórroga; las demás, sin ella.
@@ -29,10 +29,9 @@ export function juegosDe(partidos, filas, { periodos }) {
 // Puntos de un equipo (0 local, 1 visitante) en una parte.
 export const puntosDe = (juego, k, ambito, { ambitos }) => suma(ambitos[ambito].map((i) => juego.q[k][i])) + (ambito === 'FG' ? juego.extra[k] : 0);
 
-const LINEA = { handicap: medioPunto, ganador: () => 1 }; const deTotal = (promedio) => (promedio >= 0.5 ? medioPunto(promedio) : null);
 // Un mercado con la línea de lo que se espera hoy (ahora) y cómo le ha ido con ella en la temporada. linea: null si no tiene (no llega a 0,5) y en el ganador.
 export function conLinea(l, ahora) {
-  const hoy = ahora === null ? null : Math.round(ahora * 10) / 10 || 0; const x = lineaDeValores(l.valores, () => (LINEA[l.mercado] ?? deTotal)(hoy), hoy);
+  const x = l.mercado === 'ganador' ? lineaDeValores(l.valores, () => 1, null) : lineaDeHoy(l.valores, ahora, { margen: l.mercado === 'handicap' });
   return { ...l, ...x, linea: !x || l.mercado === 'ganador' ? null : l.mercado === 'handicap' ? 0 - x.linea : x.linea };
 }
 // El nivel de hoy en cada mercado, con lo que hace de media el equipo en esa parte (a), lo que le hacen (b) y cuánto han cambiado los dos (ca, cb). x: su promedio en ese mercado.

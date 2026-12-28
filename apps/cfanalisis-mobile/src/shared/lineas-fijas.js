@@ -1,11 +1,9 @@
-// Lo común de todas las líneas fijas, de jugadores y de equipos, en todos los deportes: salen solo de los partidos de cada uno en la temporada. Lógica pura.
+// Lo común de todas las líneas, de jugadores y de equipos, en todos los deportes: el ,5 que queda justo debajo de lo que se espera hoy, y aparte su promedio de la temporada y cómo le ha ido con esa línea. Lógica pura.
 export const media = (v) => v.reduce((a, b) => a + b, 0) / v.length;
 const decimal = (n) => Math.round(n * 10) / 10 || 0;
 
-// El .5 que queda justo debajo del promedio (o el mismo promedio, si acaba en .5): 118,8 → 118,5 y 118,3 → 117,5.
+// El .5 que queda justo debajo de un número (o él mismo, si acaba en .5): 118,8 → 118,5 y 118,3 → 117,5.
 export const medioPunto = (promedio) => Math.floor(promedio - 0.5) + 0.5;
-// El número entero al que llega el promedio, para las líneas de "N o más"; null si no llega a 1.
-export const entero = (promedio) => (promedio >= 1 ? Math.floor(promedio) : null);
 
 // Rachas de una línea, en partidos seguidos cumpliéndola (reglas del dueño). cumple: si la cumplió en cada partido, del más antiguo al más reciente.
 // racha_max: la más larga. racha: los que lleva ahora. racha_fallo: en cuántos suele fallar; al fallar baja a lo que aguantó (0 si falla dos seguidos) y vuelve a subir cuando los que lleva lo superan.
@@ -17,13 +15,17 @@ export function rachas(cumple) {
   return r;
 }
 
-// La línea fija de unos valores (lo que hizo en cada partido, del más antiguo al más reciente): { linea, de, cumplidos, racha_max, racha_fallo, racha, promedio, ahora }, o null si no tiene.
-// lineaDe(promedio): su línea, que se cumple al llegar a ella. ahora: su nivel de hoy, con todos sus indicadores (tendencia.mjs); null en los mercados de sí o no, que no llevan promedios. Los dos, con un decimal, para enseñarlos; el promedio nunca se redondea hasta la línea siguiente (19,96 → 19,9).
+// La línea de unos valores (lo que hizo en cada partido, del más antiguo al más reciente): { linea, de, cumplidos, racha_max, racha_fallo, racha, promedio, ahora }, o null si no tiene.
+// lineaDe(promedio): su línea, que se cumple al llegar a ella. ahora: lo que se espera hoy, con todos sus indicadores; null en los mercados de sí o no, que no llevan promedios. Los dos, con un decimal, para enseñarlos.
 export function lineaDeValores(x, lineaDe, ahora) {
   if (!x.length) return null; const total = media(x); const linea = lineaDe(total); if (linea === null) return null;
   const cumple = x.map((n) => n >= linea);
   return { linea, de: x.length, cumplidos: cumple.filter(Boolean).length, ...rachas(cumple),
-    ...(ahora === null ? { promedio: null, ahora: null } : { promedio: lineaDe(decimal(total)) === linea ? decimal(total) : Math.floor(total * 10) / 10, ahora: decimal(ahora) }) };
+    ...(ahora === null ? { promedio: null, ahora: null } : { promedio: decimal(total), ahora: decimal(ahora) }) };
+}
+// La línea de un mercado con número: el ,5 justo debajo de lo que se espera hoy. desde: lo mínimo para que ese mercado salga; basta con que llegue su promedio o lo de hoy. margen: puede ser negativa (los hándicaps).
+export function lineaDeHoy(x, ahora, { desde = 0.5, margen = false } = {}) {
+  if (!x.length || !Number.isFinite(ahora)) return null; const hoy = decimal(ahora); if (!margen && (hoy < 0.5 || Math.max(media(x), hoy) < desde)) return null; return lineaDeValores(x, () => medioPunto(hoy), hoy);
 }
 // Los mercados de sí o no: solo tienen línea si lo ha hecho en la mitad de sus partidos o más.
 export const siONo = (promedio) => (promedio >= 0.5 ? 1 : null);

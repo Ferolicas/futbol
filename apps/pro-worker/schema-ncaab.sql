@@ -85,15 +85,15 @@ CREATE TABLE IF NOT EXISTS ncaab_menos (
 -- Holgura de los jugadores, como en la NBA (schema.sql).
 ALTER TABLE ncaab_recomendaciones ADD COLUMN IF NOT EXISTS esperado numeric;
 ALTER TABLE ncaab_menos ADD COLUMN IF NOT EXISTS esperado numeric, ADD COLUMN IF NOT EXISTS cumplidos integer, ADD COLUMN IF NOT EXISTS partidos_previos integer;
--- Líneas fijas de cada jugador, como en la NBA (schema.sql).
-ALTER TABLE ncaab_jugadores ADD COLUMN IF NOT EXISTS lineas jsonb;
+-- Líneas de cada jugador, como en la NBA (schema.sql).
+ALTER TABLE ncaab_jugadores DROP COLUMN IF EXISTS lineas;
 ALTER TABLE ncaab_recomendaciones ALTER COLUMN frecuencia DROP NOT NULL, ADD COLUMN IF NOT EXISTS fija boolean NOT NULL DEFAULT false;
 -- Rachas de esa línea, como en la NBA (schema.sql).
 ALTER TABLE ncaab_recomendaciones ADD COLUMN IF NOT EXISTS racha_max integer, ADD COLUMN IF NOT EXISTS racha_fallo integer, ADD COLUMN IF NOT EXISTS racha integer;
--- Su promedio de la temporada en ese mercado y su media de los últimos 5 partidos (nba-calculo.mjs, lineasDe), con un decimal.
+-- Su promedio de la temporada en ese mercado y lo que se espera de él hoy (nba-calculo.mjs, lineasDe), con un decimal.
 ALTER TABLE ncaab_recomendaciones DROP COLUMN IF EXISTS bajo, DROP COLUMN IF EXISTS distancia, ADD COLUMN IF NOT EXISTS promedio real, ADD COLUMN IF NOT EXISTS ahora real;
 
--- Líneas fijas de los equipos (equipos-calculo.mjs): el .5 que queda justo debajo de su promedio en cada mercado y parte. Sin probabilidad. Rachas, promedio y ahora, como en los jugadores; todas son de un equipo, también las del partido.
+-- Líneas de los equipos (equipos-calculo.mjs): el .5 que queda justo debajo de lo que se espera hoy en cada mercado y parte. Sin probabilidad. Rachas, promedio y ahora, como en los jugadores; todas son de un equipo, también las del partido.
 ALTER TABLE ncaab_recomendaciones_equipo ALTER COLUMN probabilidad DROP NOT NULL, ADD COLUMN IF NOT EXISTS fija boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS racha_max integer, ADD COLUMN IF NOT EXISTS racha_fallo integer, ADD COLUMN IF NOT EXISTS racha integer,
   ADD COLUMN IF NOT EXISTS promedio real, ADD COLUMN IF NOT EXISTS ahora real;
 

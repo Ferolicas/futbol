@@ -54,7 +54,7 @@ export function Resumen({ filas, deporte }: { filas: Fila[]; deporte: string }) 
 export function NoCumplieron({ filas, deporte, encuentro }: { filas: Fila[]; deporte: string; encuentro?: boolean }) {
   const bin = binarios(deporte) as Record<string, number>;
   const grupos = porJugador(filas.map((f) => ({ ...f, quien: encuentro ? f.equipo_abr ?? 'Partido' : f.jugador, mercado: encuentro ? `${(TITULO_ENC as any)[f.mercado]}${(AMBITO_TXT as any)[f.ambito]}` : nombreMercado(f.mercado, deporte), estado: 'fallo',
-    linea: encuentro ? (f.mercado === 'ganador' ? 'Gana' : lineaEncuentro(f)) : bin[f.mercado] ? 'Sí' : textoLinea(f.mercado, f.escalon, deporte, f.fija), real: !encuentro && bin[f.mercado] ? 'No' : f.valor_real })), (f: Fila) => (encuentro ? f.equipo_id ?? 0 : f.jugador_id)) as { clave: number; jugador_id: number; quien: string; mercados: { mercado: string; picks: Fila[] }[] }[];
+    linea: encuentro ? (f.mercado === 'ganador' ? 'Gana' : lineaEncuentro(f)) : bin[f.mercado] ? 'Sí' : textoLinea(f as any, deporte), real: !encuentro && bin[f.mercado] ? 'No' : f.valor_real })), (f: Fila) => (encuentro ? f.equipo_id ?? 0 : f.jugador_id)) as { clave: number; jugador_id: number; quien: string; mercados: { mercado: string; picks: Fila[] }[] }[];
   return (
     <View style={{ gap: 12 }}>
       <Titulo>{encuentro ? 'Picks que no cumplieron' : 'Jugadores que no cumplieron'}</Titulo>

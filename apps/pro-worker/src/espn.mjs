@@ -124,7 +124,7 @@ export async function backlogEspn(deporte) {
 }
 
 // ───────── cuotas y recomendaciones (turnos.mjs) ─────────
-// soloPendientes: solo se piden las cuotas de los partidos a los que les falta la de algún mercado. Las líneas fijas se rehacen siempre.
+// soloPendientes: solo se piden las cuotas de los partidos a los que les falta la de algún mercado. Las líneas se rehacen siempre.
 export async function capturaEspn(deporte, { hasta, soloPendientes = false }) {
   const c = DEPORTES_ESPN[deporte]; const errores = [];
   const atrasados = await backlogEspn(deporte); errores.push(...atrasados.errores);
@@ -190,7 +190,7 @@ async function cuotasApi(deporte, p) {
   return { equipo, lineas, ...filasCuotasBet365(deporte, bets, plantilla) };
 }
 
-// ───────── líneas fijas de los jugadores (cálculo en espn-deportes.mjs) ─────────
+// ───────── líneas de los jugadores (cálculo en espn-deportes.mjs) ─────────
 // Como en la NBA: se guarda la línea de cada jugador de los dos equipos, con la cuota de la casa si da esa misma (la primera queda fija).
 // bajas: { fuera, duda } o null si no hay lista; los que están fuera no llevan líneas ese día. En la NCAAF no la hay: el que faltó al último partido de su equipo no las lleva hasta que vuelva.
 // En la MLB muchos bajan a las menores sin salir de la lista, y en la universitaria no hay lista: solo las lleva quien ha jugado alguno de los últimos partidos de su equipo, y las de lanzador, quien va a abrir.
@@ -231,11 +231,11 @@ async function generarFijas(deporte, ids, bajas) {
 
 // Entre análisis: si cambian los lesionados de los equipos que juegan, se rehacen las líneas de sus jugadores y las de los equipos. También si cambia el lanzador (MLB) o el portero (NHL) anunciado. Solo partidos ya analizados.
 const ultimasBajas = new Map();
-export async function vigilarBajasEspn(deporte) {
+export async function vigilarBajasEspn(deporte, siempre = false) {
   const { rows } = await q(`SELECT p.id, p.local_id, p.visitante_id, p.abridores FROM dep_partidos p WHERE p.deporte = $1 AND p.estado = 'programado' AND p.inicio > now() AND EXISTS (SELECT 1 FROM dep_recomendaciones r WHERE r.deporte = p.deporte AND r.partido_id = p.id AND r.fija) ORDER BY p.id`, [deporte]);
   if (!rows.length) return 0;
   const bajas = await descargarBajas(WEB(deporte)); const { rows: fuera } = await q('SELECT id FROM dep_jugadores WHERE deporte = $1 AND equipo_id = ANY($2) AND id = ANY($3) ORDER BY id', [deporte, rows.flatMap((p) => [p.local_id, p.visitante_id]), [...bajas.fuera]]);
-  const huella = JSON.stringify([rows.map((p) => [p.id, p.abridores?.map((a) => a?.id)]), fuera.map((j) => j.id)]); if (huella === ultimasBajas.get(deporte)) return 0;
+  const huella = JSON.stringify([rows.map((p) => [p.id, p.abridores?.map((a) => a?.id)]), fuera.map((j) => j.id)]); if (!siempre && huella === ultimasBajas.get(deporte)) return 0;
   await generarJugadoresEspn(deporte, rows.map((p) => p.id), bajas); await generarEquipos(rows.map((p) => p.id), deporte, { bajas }); ultimasBajas.set(deporte, huella); return rows.length;
 }
 export const DEPORTES_BAJAS = [...CON_BAJAS];

@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 process.env.PRO_DATABASE_URL ??= 'postgres://prueba@127.0.0.1:1/prueba'; // las funciones puras no la usan
 const calculo = await import('../src/equipos-calculo.mjs'); const cuotas = await import('../src/equipos-cuotas.mjs'); const { puntosAmbito, resultadoEquipo } = await import('../src/equipos.mjs');
-const nba = await import('../src/nba-calculo.mjs'); const { entero, medioPunto } = await import('../src/lineas-fijas.mjs');
+const nba = await import('../src/nba-calculo.mjs'); const { medioPunto } = await import('../src/lineas-fijas.mjs');
 const { MODELOS, cambios, conParte } = await import('../src/tendencia.mjs'); const ind = await import('../src/indicadores-baloncesto.mjs'); const { DEPORTES_ESPN } = await import('../src/espn-deportes.mjs'); const { MERCADOS_JUGADOR_FIJOS } = await import('../src/futbol-lineas.mjs');
 
 // Partidos inventados de un equipo (1): [lo que hace él por periodo, lo que hace el rival].
 const partidos = (lista, cfg) => calculo.juegosDe(lista.map((_, i) => ({ id: i + 1, inicio: new Date(Date.UTC(2026, 10, 1 + i)).toISOString(), local_id: i % 2 ? 50 + i : 1, visitante_id: i % 2 ? 1 : 50 + i })),
   lista.flatMap(([suyos, rival], i) => [[1, suyos], [50 + i, rival]].flatMap(([equipo_id, p]) => p.map((puntos, n) => ({ partido_id: i + 1, equipo_id, periodo: n + 1, puntos })))), cfg);
-test('línea fija: el .5 que queda justo debajo del promedio, y el número entero en las de "N o más"', () => {
-  assert.deepEqual([118.8, 118.9, 118.3, 113.6, 118.5, 22.8, 4.6, -6.2, 0.2].map(medioPunto), [118.5, 118.5, 117.5, 113.5, 118.5, 22.5, 4.5, -6.5, -0.5]); assert.deepEqual([0.9, 1, 2.9].map(entero), [null, 1, 2]);
+test('línea: el .5 que queda justo debajo', () => {
+  assert.deepEqual([118.8, 118.9, 118.3, 113.6, 118.5, 22.8, 4.6, -6.2, 0.2].map(medioPunto), [118.5, 118.5, 117.5, 113.5, 118.5, 22.5, 4.5, -6.5, -0.5]);
 });
 test('equipos: una sola línea por mercado y parte, solo por encima y con sus propios partidos', () => {
   const cfg = calculo.EQUIPOS.nba; const juegos = partidos([[[30, 30, 30, 30], [25, 25, 25, 25]], [[20, 30, 30, 30], [28, 28, 28, 28]], [[29, 29, 29, 27], [26, 26, 26, 26]], [[30, 30, 30, 30, 9], [30, 30, 30, 30, 4]]], cfg);

@@ -58,9 +58,9 @@ const Cuenta = ({ r }: { r: Fila }) => <Chip><B>{r.cumplidos}/{r.partidos_previo
 // El lado que se elige en la línea única de la casa: "O:6.5" o "U:10.5".
 function OU({ r }: { r: Fila }) { const t = textoOU(r as any); return t && <Chip><B>{t}</B></Chip>; }
 // Cómo va frente a su línea fija y de qué promedio viene.
-function Marcha({ r, deporte }: { r: Fila; deporte: string }) { const m = textoMarcha(r as any, deporte); return m && <><Chip><B c={m.sentido > 0 ? colors.ok : m.sentido < 0 ? colors.error : colors.text}>{m.distancia}</B></Chip><OU r={r} /><Chip>{m.camino}</Chip></>; }
+function Marcha({ r, deporte }: { r: Fila; deporte: string }) { const m = textoMarcha(r as any, deporte); return m && <>{m.distancia && <Chip><B c={m.sentido > 0 ? colors.ok : m.sentido < 0 ? colors.error : colors.text}>{m.distancia}</B></Chip>}<OU r={r} /><Chip>{m.camino}</Chip></>; }
 // Cómo va una línea fija de fútbol y sus rachas; en los demás picks, en cuántos partidos se cumple.
-function ChipsFut({ r }: { r: Fila }) { if (!r.fija) return <Cuenta r={r} />; const m = textoMarchaFutbol(r as any); const t = textoRachas(r as any); return <>{m && <><Chip><B c={m.sentido > 0 ? colors.ok : m.sentido < 0 ? colors.error : colors.text}>{m.distancia}</B></Chip><Chip>{m.camino}</Chip></>}{t && <Chip>{t}</Chip>}</>; }
+function ChipsFut({ r }: { r: Fila }) { if (!r.fija) return <Cuenta r={r} />; const m = textoMarchaFutbol(r as any); const t = textoRachas(r as any); return <>{m && <>{m.distancia && <Chip><B c={m.sentido > 0 ? colors.ok : m.sentido < 0 ? colors.error : colors.text}>{m.distancia}</B></Chip>}<Chip>{m.camino}</Chip></>}{t && <Chip>{t}</Chip>}</>; }
 const Caja = ({ children }: { children: ReactNode }) => <View style={e.caja}>{children}</View>;
 const agrupar = (l: Fila[], k: string) => { const m = new Map<any, Fila[]>(); for (const x of l) { const g = m.get(x[k]); if (g) g.push(x); else m.set(x[k], [x]); } return m; };
 
@@ -73,8 +73,8 @@ function PicksJugadores({ recs, g, deporte, vacio }: { recs: Fila[]; g: Juego; d
       {lineas.map((r) => {
         const meta = bin[r.mercado] ?? r.escalon; const real = espn ? r.real ?? null : bin[r.mercado] ? estadistica(r.mercado, r) : r.valor_real ?? estadistica(r.mercado, r);
         const clase = real === null ? '' : real >= meta ? 'ok' : '';
-        return <Linea key={r.id} r={r} g={g} pick={normalizarPick(deporte, 'recomendaciones', r) as Pick} titulo={bin[r.mercado] ? (r.mercado === 'dd' ? 'DD' : 'TD') : textoLinea(r.mercado, r.escalon, deporte, r.fija)} sub={nombreMercado(r.mercado, deporte)} chips={r.fija ? <><Marcha r={r} deporte={deporte} />{textoRachas(r) && <Chip>{textoRachas(r)}</Chip>}</> : <Cuenta r={r} />}>
-          {real !== null && r.estado !== 'anulada' && <><Barra ancho={meta ? (real / meta) * 100 : real ? 100 : 0} clase={clase} /><Pie a={bin[r.mercado] ? `${verbo} ${real} ${real === 1 ? 'categoría' : 'categorías'} con 10+` : `${verbo} ${real}`} b={bin[r.mercado] ? `Necesita ${meta}` : `Línea ${r.fija ? textoLinea(r.mercado, r.escalon, deporte, true).replace('+', '') : r.escalon}`} /></>}
+        return <Linea key={r.id} r={r} g={g} pick={normalizarPick(deporte, 'recomendaciones', r) as Pick} titulo={bin[r.mercado] ? (r.mercado === 'dd' ? 'DD' : 'TD') : textoLinea(r as any, deporte)} sub={nombreMercado(r.mercado, deporte)} chips={r.fija ? <><Marcha r={r} deporte={deporte} />{textoRachas(r) && <Chip>{textoRachas(r)}</Chip>}</> : <Cuenta r={r} />}>
+          {real !== null && r.estado !== 'anulada' && <><Barra ancho={meta ? (real / meta) * 100 : real ? 100 : 0} clase={clase} /><Pie a={bin[r.mercado] ? `${verbo} ${real} ${real === 1 ? 'categoría' : 'categorías'} con 10+` : `${verbo} ${real}`} b={bin[r.mercado] ? `Necesita ${meta}` : `Línea ${r.fija ? textoLinea(r as any, deporte).replace('+', '') : r.escalon}`} /></>}
         </Linea>;
       })}
     </Caja>

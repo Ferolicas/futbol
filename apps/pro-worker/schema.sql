@@ -256,16 +256,15 @@ CREATE TABLE IF NOT EXISTS equipo_tabla (deporte text NOT NULL, competicion_id i
 ALTER TABLE recomendaciones ADD COLUMN IF NOT EXISTS esperado numeric;
 ALTER TABLE nba_menos ADD COLUMN IF NOT EXISTS esperado numeric, ADD COLUMN IF NOT EXISTS cumplidos integer, ADD COLUMN IF NOT EXISTS partidos_previos integer;
 
--- Líneas fijas de cada jugador de la NBA (nba-calculo.mjs, ESCALONES): mercado → el escalón que ya supera su promedio de la temporada. Falta el mercado en el que no llega al primero.
--- En recomendaciones, fija = una línea fija de ese partido: sin probabilidad ni frecuencia.
-ALTER TABLE jugadores DROP COLUMN IF EXISTS linea_puntos, ADD COLUMN IF NOT EXISTS lineas jsonb;
+-- En recomendaciones, fija = la línea de un jugador en ese partido (nba-calculo.mjs, lineasDe): la que queda justo debajo de lo que se espera de él hoy. Sin probabilidad ni frecuencia. escalon: lo que tiene que hacer para cumplirla (25,5 → 26).
+ALTER TABLE jugadores DROP COLUMN IF EXISTS linea_puntos, DROP COLUMN IF EXISTS lineas;
 ALTER TABLE recomendaciones ADD COLUMN IF NOT EXISTS fija boolean NOT NULL DEFAULT false, ALTER COLUMN frecuencia DROP NOT NULL;
 -- Rachas de esa línea antes del partido (nba-calculo.mjs, rachas), en partidos seguidos cumpliéndola: la más larga de la temporada, en cuántos suele fallar y cuántos lleva ahora.
 ALTER TABLE recomendaciones ADD COLUMN IF NOT EXISTS racha_max integer, ADD COLUMN IF NOT EXISTS racha_fallo integer, ADD COLUMN IF NOT EXISTS racha integer;
--- Su promedio de la temporada en ese mercado y su media de los últimos 5 partidos (nba-calculo.mjs, lineasDe), con un decimal.
+-- Su promedio de la temporada en ese mercado y lo que se espera de él hoy (nba-calculo.mjs, lineasDe), con un decimal.
 ALTER TABLE recomendaciones DROP COLUMN IF EXISTS bajo, DROP COLUMN IF EXISTS distancia, ADD COLUMN IF NOT EXISTS promedio real, ADD COLUMN IF NOT EXISTS ahora real;
 
--- Líneas fijas de los equipos (equipos-calculo.mjs): el .5 que queda justo debajo de su promedio en cada mercado y parte. Sin probabilidad. Rachas, promedio y ahora, como en los jugadores; todas son de un equipo, también las del partido.
+-- Líneas de los equipos (equipos-calculo.mjs): el .5 que queda justo debajo de lo que se espera hoy en cada mercado y parte. Sin probabilidad. Rachas, promedio y ahora, como en los jugadores; todas son de un equipo, también las del partido.
 ALTER TABLE recomendaciones_equipo ALTER COLUMN probabilidad DROP NOT NULL, ADD COLUMN IF NOT EXISTS fija boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS racha_max integer, ADD COLUMN IF NOT EXISTS racha_fallo integer, ADD COLUMN IF NOT EXISTS racha integer,
   ADD COLUMN IF NOT EXISTS promedio real, ADD COLUMN IF NOT EXISTS ahora real;
 

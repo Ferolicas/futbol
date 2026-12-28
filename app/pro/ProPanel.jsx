@@ -133,7 +133,7 @@ const Barra = ({ ancho, texto, marca, clase }) => (
   </div>
 );
 
-// Un pick o una U, entero en una sola línea: "102+ P. 87% H. 10.6 ✅24/29 1.10"; una línea fija, con lo que está por encima o por debajo de ella, sus rachas y, en pequeño debajo de la línea, de qué promedio viene y cómo va: "15+ ▼1.0 ✅12 ❌7 🛡️2/7 1.36". La cuota, solo si la hay; si no es de Bet365, con el nombre de la casa.
+// Un pick o una U, entero en una sola línea: "102+ P. 87% H. 10.6 ✅24/29 1.10"; una línea, con sus rachas y, en pequeño debajo, su promedio: "25.5+ ✅12 ❌7 🛡️2/7 1.36". La cuota, solo si la hay; si no es de Bet365, con el nombre de la casa.
 function Fila({ linea, marcha = null, ou = null, nombre = null, p, holgura = null, cumplidos = null, de, rachas = null, cuota = null, casa, barra = null, children }) {
   return (
     <><div className="pro-fila-p">
@@ -216,7 +216,7 @@ function Picks({ recs, partido, vacio, deporte = 'nba', menos = [] }) {
   const filas = ({ mercado, suyas, us = [] }) => {
     const H = (x) => (BINARIOS[mercado] ? null : x); const orden = (l) => [...l].sort((a, b) => prob(b) - prob(a) || PUESTO[a.mercado] - PUESTO[b.mercado]);
     return [...orden(suyas).map((r) => (
-      <Fila key={r.id} linea={BINARIOS[mercado] ? 'Sí' : textoLinea(mercado, r.escalon, deporte, r.fija)} marcha={r.fija ? textoMarcha(r, deporte) : null} ou={textoOU(r)} nombre={r.fija ? DEFENSA[r.mercado] : null} p={r.fija ? null : prob(r)} holgura={r.esperado == null ? null : H(r.esperado - r.escalon + 0.5)} cumplidos={r.fija ? null : r.cumplidos} de={r.partidos_previos} rachas={r.fija ? textoRachas(r) : null} cuota={r.cuota} barra={barra(r, { modo: 'mas', valor: lleva(r), meta: BINARIOS[r.mercado] ?? metaJugador(r.mercado, r.escalon, deporte, r.fija) })}>
+      <Fila key={r.id} linea={BINARIOS[mercado] ? 'Sí' : textoLinea(r, deporte)} marcha={r.fija ? textoMarcha(r, deporte) : null} ou={textoOU(r)} nombre={r.fija ? DEFENSA[r.mercado] : null} p={r.fija ? null : prob(r)} holgura={r.esperado == null ? null : H(r.esperado - r.escalon + 0.5)} cumplidos={r.fija ? null : r.cumplidos} de={r.partidos_previos} rachas={r.fija ? textoRachas(r) : null} cuota={r.cuota} barra={barra(r, { modo: 'mas', valor: lleva(r), meta: BINARIOS[r.mercado] ?? metaJugador(r, deporte) })}>
         <Marca estado={r.estado} /><Sumar pick={normalizarPick(deporte, 'recomendaciones', r)} partido={partido} />
       </Fila>
     )), ...orden(us).map((u) => (
@@ -868,7 +868,7 @@ function ListaPartidos({ datos, filtro, ligas, objetivo, onObjetivo }) {
 function NoCumplieron({ filas, deporte = 'nba', equipos = false }) {
   const BINARIOS = binarios(deporte);
   const grupos = porJugador(filas.map((f) => ({ ...f, quien: equipos ? f.equipo_abr ?? 'Partido' : f.jugador, mercado: equipos ? `${tituloEnc(f.mercado, deporte)}${AMBITO_TXT[f.ambito]}` : nombreMercado(f.mercado, deporte), estado: 'fallo',
-    linea: equipos ? (f.mercado === 'ganador' ? 'Gana' : lineaEncuentro(f)) : BINARIOS[f.mercado] ? 'Sí' : textoLinea(f.mercado, f.escalon, deporte, f.fija), real: !equipos && BINARIOS[f.mercado] ? 'No' : f.valor_real })), (f) => (equipos ? f.equipo_id ?? 0 : f.jugador_id));
+    linea: equipos ? (f.mercado === 'ganador' ? 'Gana' : lineaEncuentro(f)) : BINARIOS[f.mercado] ? 'Sí' : textoLinea(f, deporte), real: !equipos && BINARIOS[f.mercado] ? 'No' : f.valor_real })), (f) => (equipos ? f.equipo_id ?? 0 : f.jugador_id));
   return (
     <section className="pro-sec">
       <h2 className="pro-h2">{equipos ? 'Picks que no cumplieron' : 'Jugadores que no cumplieron'}</h2>

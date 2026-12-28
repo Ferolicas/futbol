@@ -23,23 +23,20 @@ export const BINARIOS_NBA = { dd: 2, td: 3 };
 export const binarios = (deporte) => (DEPORTES_ESPN[deporte] ? {} : BINARIOS_NBA); // en fútbol americano 'td' es touchdown
 // Mercados de los deportes de ESPN: nombre y línea ("N o más" o sí/no).
 export const nombreMercado = (m, deporte) => DEPORTES_ESPN[deporte]?.mercados[m]?.nombre ?? (MERCADOS[m] ? enSuUnidad(MERCADOS[m], deporte) : m);
-// Líneas fijas de jugador que acaban en ,5 (ESCALONES, nba-calculo.mjs; en fútbol americano y béisbol, todas): 17 se enseña como 16.5+.
+// La línea de un pick de jugador es el ,5 justo debajo de lo que se espera de él hoy (lineaDeHoy, lineas-fijas.mjs): con 26 de escalón, "25.5+". Los de antes, con la línea sacada del promedio, se quedan como estaban: en ,5 solo en algunos mercados.
+const deHoy = (r, meta) => r.fija !== false && r.ahora != null && r.promedio != null && Math.floor(r.ahora - 0.5) + 0.5 === meta;
 const DE_MEDIO = /^(q[1-4]pts|h[12](pts|ast))$/; const acabaEnMedio = (m, deporte) => DE_MEDIO.test(m) || (deporte === 'ncaab' && m === 'pra') || !!DEPORTES_ESPN[deporte]?.medio;
-export const metaJugador = (m, escalon, deporte, fija = false) => (DEPORTES_ESPN[deporte]?.mercados[m]?.fijo !== 1 && fija && acabaEnMedio(m, deporte) ? escalon - 0.5 : Number(escalon));
-export const textoLinea = (m, escalon, deporte, fija = false) => (DEPORTES_ESPN[deporte]?.mercados[m]?.fijo === 1 ? 'Sí' : `${metaJugador(m, escalon, deporte, fija)}+`);
-// Rachas de una línea fija (rachas, lineas-fijas.mjs): la más larga, en cuántos partidos suele fallar y por cuál va. null si no las tiene.
+export const metaJugador = (r, deporte) => (DEPORTES_ESPN[deporte]?.mercados[r.mercado]?.fijo !== 1 && r.fija && (deHoy(r, r.escalon - 0.5) || acabaEnMedio(r.mercado, deporte)) ? r.escalon - 0.5 : Number(r.escalon));
+export const textoLinea = (r, deporte) => (DEPORTES_ESPN[deporte]?.mercados[r.mercado]?.fijo === 1 ? 'Sí' : `${metaJugador(r, deporte)}+`);
+// Rachas de una línea (rachas, lineas-fijas.mjs): la más larga, en cuántos partidos suele fallar y por cuál va. null si no las tiene.
 export const textoRachas = (r) => (r.racha_fallo == null ? null : `✅${r.racha_max} ❌${r.racha_fallo} 🛡️${r.racha}/${r.racha_fallo}`);
-// Cómo está hoy frente a una línea fija (meta), con todos los indicadores de ese mercado (tendencia.mjs): cuanto por encima o por debajo está de ella ("▲0.4", "▼1.0", "0.0") y de qué promedio viene ("19.3 → 15.4"; en los hándicaps, la diferencia con el rival: "+4.6 → -2.0"). null si no se sabe.
+// Lo que va debajo de una línea: el promedio de la temporada ("promedio 27.3"; en los hándicaps, la diferencia con el rival: "promedio +2.0"). En los picks de antes, con la línea sacada del promedio, cuánto por encima o por debajo de ella estaba y de qué promedio venía ("▲0.4", "19.3 → 15.4"). null si no se sabe. meta: la línea.
 const marcha = (r, meta, margen = false) => {
-  if (r.ahora == null) return null; const d = Math.round((r.ahora - meta) * 10) / 10; const sentido = Math.sign(d); const n = (x) => (margen && x > 0 ? '+' : '') + x.toFixed(1);
-  return { sentido, distancia: `${sentido > 0 ? '▲' : sentido < 0 ? '▼' : ''}${Math.abs(d).toFixed(1)}`, camino: `${n(r.promedio)} → ${n(r.ahora)}` };
+  if (r.ahora == null) return null; const n = (x) => (margen && x > 0 ? '+' : '') + x.toFixed(1); if (deHoy(r, meta)) return { sentido: 0, distancia: null, camino: `promedio ${n(r.promedio)}` };
+  const d = Math.round((r.ahora - meta) * 10) / 10; const sentido = Math.sign(d); return { sentido, distancia: `${sentido > 0 ? '▲' : sentido < 0 ? '▼' : ''}${Math.abs(d).toFixed(1)}`, camino: `${n(r.promedio)} → ${n(r.ahora)}` };
 };
-export const textoMarcha = (r, deporte) => marcha(r, acabaEnMedio(r.mercado, deporte) ? r.escalon - 0.5 : r.escalon);
-// Equipos: la línea es lo que se espera hoy (el ,5 justo debajo) y debajo va su promedio en la temporada ("promedio 118.8"). Los picks de antes, con la línea sacada del promedio, se quedan como estaban.
-export const textoMarchaEquipo = (r) => {
-  const margen = r.mercado === 'handicap'; const meta = margen ? 0 - Number(r.linea) : Number(r.linea); if (r.ahora == null || r.promedio == null || Math.floor(r.ahora - 0.5) + 0.5 !== meta) return marcha(r, meta, margen);
-  return { sentido: 0, distancia: null, camino: `promedio ${margen && r.promedio > 0 ? '+' : ''}${r.promedio.toFixed(1)}` };
-};
+export const textoMarcha = (r, deporte) => marcha(r, metaJugador({ fija: true, ...r }, deporte));
+export const textoMarchaEquipo = (r) => (r.mercado === 'handicap' ? marcha(r, 0 - Number(r.linea), true) : marcha(r, Number(r.linea)));
 // Fútbol: igual, en equipos y en jugadores (los hándicaps, por su margen).
 export const HANDICAP_FUT = new Set([4, 19, 56, 81]);
 export const textoMarchaFutbol = (r) => (HANDICAP_FUT.has(r.mercado_id) ? marcha(r, -Number(r.linea), true) : marcha(r, Number(r.linea)));
@@ -59,13 +56,13 @@ export const lineaEncuentro = (r) => {
 export const tituloEncuentro = (r) => (r.mercado === 'ganador' ? `${r.equipo_abr} gana` : r.mercado === 'handicap' ? `${r.equipo_abr} ${lineaEncuentro(r)}`
   : `${r.mercado === 'total_equipo' ? r.equipo_abr : r.mercado === 'ambos' ? 'Ambos equipos' : 'Partido'} ${lineaEncuentro(r)}`);
 
-// Un pick de cualquier lista de datosPro() con la misma forma para todos los deportes. Las líneas fijas (fija) no llevan porcentaje: null. partido es opcional: sin él no hay título en los de equipo de fútbol.
+// Un pick de cualquier lista de datosPro() con la misma forma para todos los deportes. Las líneas (fija) no llevan porcentaje: null. partido es opcional: sin él no hay título en los de equipo de fútbol.
 export function normalizarPick(deporte, lista, r, partido = null) {
   const futbol = deporte === 'futbol'; const jugador = lista === 'recomendacionesJugador' || (!futbol && lista === 'recomendaciones');
   let titulo; let mercado; let linea;
   if (futbol && jugador) { mercado = nombreMercadoFutbol(r.mercado_id); titulo = MERCADOS_JUGADOR_TEXTO[r.mercado_id]?.(r.linea) ?? mercado; linea = titulo; }
   else if (futbol) { mercado = MERCADOS_FUT[r.mercado_id]?.nombre ?? String(r.mercado_id); titulo = partido ? traducirSeleccion(r.mercado_id, r.seleccion, partido.local, partido.visitante, r.linea) : ''; linea = titulo; }
-  else if (jugador) { mercado = nombreMercado(r.mercado, deporte); linea = binarios(deporte)[r.mercado] ? 'Sí' : textoLinea(r.mercado, r.escalon, deporte, r.fija); titulo = binarios(deporte)[r.mercado] ? mercado : `${linea} ${mercado}`; }
+  else if (jugador) { mercado = nombreMercado(r.mercado, deporte); linea = binarios(deporte)[r.mercado] ? 'Sí' : textoLinea(r, deporte); titulo = binarios(deporte)[r.mercado] ? mercado : `${linea} ${mercado}`; }
   else { mercado = `${tituloEnc(r.mercado, deporte)}${AMBITO_TXT[r.ambito]}`; titulo = tituloEncuentro(r); linea = r.mercado === 'ganador' ? 'Gana' : lineaEncuentro(r); }
   const de = futbol && !jugador ? r.cumplidos_de ?? (r.cumplidos == null ? null : r.partidos_previos) : r.partidos_previos;
   const cuenta = r.fija || r.cumplidos == null || !de ? null : { cumplidos: r.cumplidos, de };

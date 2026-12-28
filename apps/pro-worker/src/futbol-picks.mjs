@@ -51,7 +51,7 @@ export const competicionesNecesarias = (partidos, ligaDe) => [...new Set(partido
 
 export const PARTIDOS_POR_JUGAR = `SELECT id, competicion_id, temporada, inicio, local_id, visitante_id FROM fut_partidos WHERE id = ANY($1) AND estado = 'programado'`;
 
-// Guarda las líneas de unos partidos y retira las que ya no lo son. Se rehacen en cada análisis y solo cambian si el promedio cruza otra línea. En fútbol no se usan cuotas para nada. Devuelve cuántas son nuevas.
+// Guarda las líneas de unos partidos y retira las que ya no lo son. Se rehacen en cada análisis. En fútbol no se usan cuotas para nada. Devuelve cuántas son nuevas.
 // tabla: { nombre, columnas: { columna: tipo }, unica: columnas que dicen que es la misma línea }.
 export async function guardarLineas({ nombre, columnas, unica }, partidos, lineas) {
   const tipos = { partido_id: 'bigint', equipo_id: 'int', mercado_id: 'int', mercado: 'text', seleccion: 'text', linea: 'numeric', partidos_previos: 'int', cumplidos: 'int', racha_max: 'int', racha_fallo: 'int', racha: 'int', promedio: 'real', ahora: 'real', ...columnas };
@@ -67,7 +67,7 @@ export async function guardarLineas({ nombre, columnas, unica }, partidos, linea
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
 }
 
-// Líneas fijas de los dos equipos de cada partido (futbol-lineas.mjs), con lo que se espera hoy contra ese rival y con esas bajas (futbol-hoy.mjs).
+// Líneas de los dos equipos de cada partido (futbol-lineas.mjs), con lo que se espera hoy contra ese rival y con esas bajas (futbol-hoy.mjs).
 export async function generarRecomendacionesFutbol(partidoIds) {
   const { rows: partidos } = await q(PARTIDOS_POR_JUGAR, [partidoIds]); if (!partidos.length) return 0;
   const ids = partidos.map((p) => p.id); const ligaDe = await ligasLocales();

@@ -41,8 +41,8 @@ CREATE TABLE IF NOT EXISTS dep_recomendaciones (
 -- Lo que se espera hoy del jugador (nba-calculo.mjs, nivel), para la holgura.
 ALTER TABLE dep_recomendaciones ADD COLUMN IF NOT EXISTS esperado numeric;
 
--- Líneas fijas de cada jugador (espn-deportes.mjs, lineasEspn): el escalón al que ya llega su promedio de la temporada. Sin probabilidad; la cuota, solo si la casa da esa misma línea. 'sin_valor': dejó de ser su línea antes de empezar.
--- Rachas, en partidos seguidos cumpliéndola; promedio de la temporada y ahora (sus últimos 5 partidos), con un decimal.
+-- Líneas de cada jugador (espn-deportes.mjs, lineasEspn): la que queda justo debajo de lo que se espera de él hoy; escalon, lo que tiene que hacer para cumplirla. Sin probabilidad; la cuota, solo si la casa da esa misma línea. 'sin_valor': dejó de ser su línea antes de empezar.
+-- Rachas, en partidos seguidos cumpliéndola; promedio de la temporada y ahora (lo que se espera hoy), con un decimal.
 ALTER TABLE dep_recomendaciones ALTER COLUMN frecuencia DROP NOT NULL, ALTER COLUMN cuota_id DROP NOT NULL, ALTER COLUMN cuota DROP NOT NULL, ALTER COLUMN valor DROP NOT NULL,
   ADD COLUMN IF NOT EXISTS fija boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS racha_max integer, ADD COLUMN IF NOT EXISTS racha_fallo integer, ADD COLUMN IF NOT EXISTS racha integer, ADD COLUMN IF NOT EXISTS promedio real, ADD COLUMN IF NOT EXISTS ahora real,
   DROP CONSTRAINT IF EXISTS dep_recomendaciones_estado_check, ADD CONSTRAINT dep_recomendaciones_estado_check CHECK (estado IN ('sin_valor','activa','acierto','fallo','anulada'));
@@ -56,7 +56,7 @@ DROP TRIGGER IF EXISTS dep_cuotas_equipo_no_update_delete ON dep_cuotas_equipo;
 CREATE TRIGGER dep_cuotas_equipo_no_update_delete BEFORE UPDATE OR DELETE ON dep_cuotas_equipo FOR EACH ROW EXECUTE FUNCTION cuotas_inmutables();
 DROP TRIGGER IF EXISTS dep_cuotas_equipo_no_truncate ON dep_cuotas_equipo;
 CREATE TRIGGER dep_cuotas_equipo_no_truncate BEFORE TRUNCATE ON dep_cuotas_equipo FOR EACH STATEMENT EXECUTE FUNCTION cuotas_inmutables();
--- Líneas fijas de los equipos (equipos-calculo.mjs), con la misma forma que recomendaciones_equipo.
+-- Líneas de los equipos (equipos-calculo.mjs), con la misma forma que recomendaciones_equipo.
 CREATE TABLE IF NOT EXISTS dep_recomendaciones_equipo (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, deporte text NOT NULL, partido_id integer NOT NULL, equipo_id integer NOT NULL, mercado text NOT NULL CHECK (mercado IN ('ganador','total_equipo','total_partido','handicap','ambos')), ambito text NOT NULL, lado text NOT NULL, linea numeric,
   partidos_previos integer NOT NULL, cumplidos integer NOT NULL, racha_max integer, racha_fallo integer, racha integer, promedio real, ahora real, fija boolean NOT NULL DEFAULT true, cuota_id bigint REFERENCES dep_cuotas_equipo(id), cuota numeric,

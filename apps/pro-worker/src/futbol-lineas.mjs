@@ -1,8 +1,8 @@
-// Líneas fijas de fútbol, de equipos y de jugadores: en cada mercado, la que queda justo debajo de su propio promedio. Lógica pura.
+// Líneas de fútbol, de equipos y de jugadores: en cada mercado, el ,5 que queda justo debajo de lo que se espera hoy; su promedio va aparte. Lógica pura.
 // Cada competición va aparte: solo cuentan sus partidos de la temporada en ESA competición; si aún no ha jugado ninguno en ella, los de la última temporada de su liga local.
 import { parsearSeleccion, vista } from './futbol-motor.mjs';
 import { MERCADOS, STAT_JUGADOR } from './futbol-mercados.mjs';
-import { entero, lineaDeValores, media, medioPunto, siONo } from './lineas-fijas.mjs';
+import { lineaDeHoy, lineaDeValores, media, siONo } from './lineas-fijas.mjs';
 import { MODELOS, cambios } from './tendencia.mjs';
 
 // filas: { comp, temporada } de un equipo o de un jugador, con sus partidos.
@@ -32,7 +32,7 @@ export function lineasDeEquipo(equipo, registros, esLocal, hoy = null) {
   const linea = (id, x, l, resto) => o.push({ mercado_id: id, ambito: MERCADOS[id].ambito, ...l, ...resto });
   for (const m of MERCADOS_NUMERO) {
     const nivel = (l) => (hoy ? hoy[l][m.k] : media(vistas.map((d) => d[l + m.k]).filter((n) => n != null)) * cambio[l][TENDENCIA[m.k]]);
-    const l = lineaDeValores(vistas.map(m.valor).filter((n) => n != null), m.handicap ? medioPunto : (p) => (p >= 0.5 ? medioPunto(p) : null), m.ahora(nivel('A'), nivel('B'))); if (!l) continue;
+    const l = lineaDeHoy(vistas.map(m.valor).filter((n) => n != null), m.ahora(nivel('A'), nivel('B')), { margen: m.handicap }); if (!l) continue;
     const n = m.handicap ? 0 - l.linea : l.linea; linea(m.ids[k][0], null, l, { linea: n, seleccion: m.handicap ? `${lado} ${conSigno(n)}` : `Over ${n}`, orientacion: m.handicap ? 1 : null });
   }
   for (const [id, sel] of MERCADOS_SI_NO) {
@@ -52,5 +52,5 @@ export const MERCADOS_JUGADOR_FIJOS = [
 // hoy: lo que se espera de él en este partido (pronosticarJugador, futbol-jugador-hoy.mjs). De ahí salen el `ahora` y qué mercados de sí o no se ponen: los que hoy es más probable que se cumplan que que no. Donde no están todos los indicadores (null), cuenta su tendencia.
 export const lineasDeJugador = (filas, esLocal, hoy = null, cambio = cambios(MODELOS.futbol.jugador, filas)) => MERCADOS_JUGADOR_FIJOS.flatMap((m) => {
   const ids = m.ids[esLocal ? 0 : 1]; const suyo = hoy?.[m.dato ?? ids[0]]; if (m.siNo && hoy && !(suyo >= 0.5)) return []; const x = filas.filter((f) => !f.sin?.includes(m.dato)).map((f) => STAT_JUGADOR[ids[0]](f) ?? 0);
-  const l = lineaDeValores(m.siNo ? x.map((n) => (n >= 1 ? 1 : 0)) : x, m.siNo ? (hoy ? () => 1 : siONo) : entero, m.siNo ? null : suyo ?? media(x) * cambio[m.dato]); return l ? [{ mercado_id: ids[0], ...l }] : [];
+  const l = m.siNo ? lineaDeValores(x.map((n) => (n >= 1 ? 1 : 0)), hoy ? () => 1 : siONo, null) : lineaDeHoy(x, x.length ? suyo ?? media(x) * cambio[m.dato] : null, { desde: 1 }); return l ? [{ mercado_id: ids[0], ...l }] : [];
 });

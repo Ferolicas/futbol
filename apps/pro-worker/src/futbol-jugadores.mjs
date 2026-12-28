@@ -16,7 +16,7 @@ export function resultadoJugador(rec, fila) {
 // ───────────────────────────── base de datos ─────────────────────────────
 const CON_LINEA = new Set(MERCADOS_JUGADOR_FIJOS.filter((m) => !m.siNo).flatMap((m) => m.ids.flat())); // la selección lleva el número: "Nombre - N" (N o más)
 const DATOS = MERCADOS_JUGADOR_FIJOS.flatMap((m) => m.dato ?? []);
-// Líneas fijas de todos los jugadores de los dos equipos de cada partido (futbol-lineas.mjs), con lo que se espera hoy de cada uno (futbol-jugador-hoy.mjs). Los que no juegan (lesionados, sancionados o, con la alineación oficial, fuera de la convocatoria) no llevan líneas.
+// Líneas de todos los jugadores de los dos equipos de cada partido (futbol-lineas.mjs), con lo que se espera hoy de cada uno (futbol-jugador-hoy.mjs). Los que no juegan (lesionados, sancionados o, con la alineación oficial, fuera de la convocatoria) no llevan líneas.
 export async function generarRecomendacionesJugador(partidoIds) {
   const { rows: partidos } = await q(PARTIDOS_POR_JUGAR, [partidoIds]); if (!partidos.length) return 0;
   const ids = partidos.map((p) => p.id);

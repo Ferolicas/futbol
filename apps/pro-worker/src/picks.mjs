@@ -38,11 +38,11 @@ export async function guardarHistoricoBajas() {
     WHERE u.lista = $1::jsonb AND (u.tomada_en AT TIME ZONE 'Europe/Madrid')::date = (now() AT TIME ZONE 'Europe/Madrid')::date)`, [JSON.stringify(lista)]); return rowCount ? lista.length : 0;
 }
 
-// ───────── líneas fijas de los jugadores (cálculo en nba-calculo.mjs) ─────────
-// Cada jugador de la NBA y de la NCAA tiene una línea fija en cada mercado, según su propio promedio de la temporada: se revisan en cada análisis y solo cambian si el promedio cruza un escalón.
+// ───────── líneas de los jugadores (cálculo en nba-calculo.mjs) ─────────
+// Cada jugador de la NBA y de la NCAA tiene una línea en cada mercado: la que queda justo debajo de lo que se espera de él en ese partido. Se rehacen en cada análisis y si cambian las bajas.
 // En los partidos que se pasan se guarda la línea de cada jugador, con la cuota de la casa si da esa misma (la primera queda fija). Sin probabilidad previa y sin U.
 // bajas: { fuera, duda } o null si no se sabe; los que están fuera no llevan líneas ese día. En la NCAA no hay lista de lesionados: el que faltó al último partido de su equipo no las lleva hasta que vuelva.
-// opciones: deporte ('nba' por defecto, o 'ncaab') y corte (solo los partidos empezados antes de ese instante; entonces no cambia las líneas guardadas en la ficha del jugador).
+// opciones: deporte ('nba' por defecto, o 'ncaab') y corte (solo los partidos empezados antes de ese instante).
 let cola = Promise.resolve(); // de una en una: los análisis y la vigilancia de bajas no se pisan
 export function generarRecomendaciones(...args) {
   const r = cola.then(() => generar(...args)); cola = r.catch(() => {}); return r;
@@ -73,7 +73,7 @@ async function generar(partidoIds, bajas = null, { deporte = 'nba', corte = null
   const ids = partidos.map((p) => p.id); const { ultimo, jugadores, pesos, esperar } = await temporadaJugadores(deporte, corte);
   const casa = await LINEAS_CASA[deporte](ids, partidos, jugadores); const cuotas = new Map((await OFERTAS[deporte](ids, partidos, jugadores)).filter((r) => MERCADOS[r.mercado].binario || r.linea !== null)
     .map((r) => [`${r.partido_id}|${r.jugador_id}|${r.mercado}|${MERCADOS[r.mercado].binario ? 1 : Math.round(Number(r.linea))}`, r]));
-  const lineas = new Map(jugadores.map((j) => [j.id, lineasDe(j.historial, deporte)])); const trozos = trozosDe(jugadores);
+  const trozos = trozosDe(jugadores);
   const esperado = esperar?.(cfg.bajas ? await plantelNba(bajas ?? await descargarBajas()) : null); // la NCAA no tiene lista de lesionados
   const lineasHoy = (p, j) => { const local = j.equipo_id === p.local_id; return lineasDe(j.historial, deporte, { fotos: j.fotos, pesos, trozos, hoy: esperado?.({ jugador: j.id, equipo: j.equipo_id, rival: local ? p.visitante_id : p.local_id, inicio: p.inicio, pista: p.neutral ? 0.5 : local ? 1 : 0 }) ?? null }); };
   const juega = (j) => !bajas?.fuera.has(j.id) && (cfg.bajas || ultimo.get(j.equipo_id)?.jugaron.has(j.id));
@@ -83,8 +83,6 @@ async function generar(partidoIds, bajas = null, { deporte = 'nba', corte = null
   const c = await pool.connect();
   try {
     await c.query('BEGIN');
-    if (!corte) await c.query(`UPDATE ${pre}jugadores j SET lineas = x.lineas FROM jsonb_to_recordset($1::jsonb) AS x(id int, lineas jsonb) WHERE j.id = x.id AND j.lineas IS DISTINCT FROM x.lineas`,
-      [JSON.stringify([...lineas].map(([id, l]) => ({ id, lineas: Object.fromEntries(l.map((n) => [n.mercado, n.linea])) })))]);
     const { rows: puestas } = await c.query(`INSERT INTO ${pre}recomendaciones AS r (partido_id, jugador_id, mercado, escalon, partidos_previos, cumplidos, racha_max, racha_fallo, racha, promedio, ahora, estado, fija, cuota_id, cuota, ou, ou_linea, ou_cuota, cuota_fijada_en)
       SELECT partido_id, jugador_id, mercado, escalon, de, cumplidos, racha_max, racha_fallo, racha, promedio, ahora, 'activa', true, cuota_id, cuota, ou, ou_linea, ou_cuota, CASE WHEN cuota IS NULL THEN NULL ELSE now() END
       FROM jsonb_to_recordset($1::jsonb) AS x(partido_id int, jugador_id int, mercado text, escalon int, de int, cumplidos int, racha_max int, racha_fallo int, racha int, promedio real, ahora real, cuota_id bigint, cuota numeric, ou text, ou_linea numeric, ou_cuota numeric)

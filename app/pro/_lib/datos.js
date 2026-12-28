@@ -158,7 +158,7 @@ async function datosNcaab(db, fecha, solo = null) {
     db.query(JUGADORES_NCAAB('WHERE r.cuota IS NOT NULL'), [CUOTA_MINIMA_NBA_JUGADORES, ids]),
     solo ? NADA : cada('ncaab-fallos-jugador', 300000, () => db.query(
       `WITH ${mostradasCTE(false, CTE_NCAAB_JUGADORES)}
-       SELECT r.id, r.partido_id, r.jugador_id, j.nombre AS jugador, r.mercado, r.escalon, r.fija, r.valor_real, r.cuota, p.inicio, el.abreviatura AS local_abr, ev.abreviatura AS visitante_abr
+       SELECT r.id, r.partido_id, r.jugador_id, j.nombre AS jugador, r.mercado, r.escalon, r.fija, r.promedio, r.ahora, r.valor_real, r.cuota, p.inicio, el.abreviatura AS local_abr, ev.abreviatura AS visitante_abr
        FROM mostradas r JOIN ncaab_jugadores j ON j.id = r.jugador_id JOIN ncaab_partidos p ON p.id = r.partido_id
        JOIN ncaab_equipos el ON el.id = p.local_id JOIN ncaab_equipos ev ON ev.id = p.visitante_id
        WHERE r.estado = 'fallo' ORDER BY r.liquidada_en DESC LIMIT 200`)),
@@ -204,7 +204,7 @@ async function datosEspn(db, deporte, fecha, solo = null) {
        FROM (SELECT mercado, estado FROM mostradas UNION ALL SELECT mercado || '_' || ambito, estado FROM eq_mostradas) t GROUP BY ROLLUP (mercado)`, [CUOTA_MINIMA_UI]),
     solo ? NADA : db.query(
       `WITH ${cte(false)}
-       SELECT r.id, r.partido_id, r.jugador_id, j.nombre AS jugador, r.mercado, r.escalon, r.fija, r.valor_real, r.cuota, p.inicio, el.abreviatura AS local_abr, ev.abreviatura AS visitante_abr
+       SELECT r.id, r.partido_id, r.jugador_id, j.nombre AS jugador, r.mercado, r.escalon, r.fija, r.promedio, r.ahora, r.valor_real, r.cuota, p.inicio, el.abreviatura AS local_abr, ev.abreviatura AS visitante_abr
        FROM mostradas r JOIN dep_jugadores j ON j.deporte = r.deporte AND j.id = r.jugador_id JOIN dep_partidos p ON p.deporte = r.deporte AND p.id = r.partido_id
        JOIN dep_equipos el ON el.deporte = p.deporte AND el.id = p.local_id JOIN dep_equipos ev ON ev.deporte = p.deporte AND ev.id = p.visitante_id
        WHERE r.estado = 'fallo' ORDER BY r.liquidada_en DESC LIMIT 200`, [CUOTA_MINIMA_UI]),
@@ -342,7 +342,7 @@ async function datosNba(db, fecha, solo = null) {
        ) t GROUP BY ROLLUP (mercado)`, [CUOTA_MINIMA_UI]),
     solo ? NADA : db.query(
       `WITH ${mostradasCTE(false, { ...CTE_NBA_JUGADORES, minima: '$1' })}
-       SELECT r.id, r.partido_id, j.nombre AS jugador, r.mercado, r.escalon, r.fija, r.valor_real, r.cuota, r.frecuencia,
+       SELECT r.id, r.partido_id, j.nombre AS jugador, r.mercado, r.escalon, r.fija, r.promedio, r.ahora, r.valor_real, r.cuota, r.frecuencia,
               r.jugador_id, p.inicio, el.abreviatura AS local_abr, ev.abreviatura AS visitante_abr,
               el.logo AS local_logo, ev.logo AS visitante_logo
        FROM mostradas r JOIN jugadores j ON j.id = r.jugador_id JOIN partidos p ON p.id = r.partido_id

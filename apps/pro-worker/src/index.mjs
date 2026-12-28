@@ -172,11 +172,20 @@ async function backlogNcaab() {
 // Los indicadores avanzados se publican una vez al día (sobre las 15:00 de España). Al llegar se guardan los de jugadores (NBA) y equipos (NBA y NCAA), se mide otra vez cuánto cuenta cada uno y se rehacen las líneas de los partidos que quedan.
 async function indicadores() {
   const clave = `medidas:${await ultimaPublicacion()}`; if (await hecha(clave)) return;
-  const r = await actualizarIndicadores(); const { rows } = await q(`SELECT DISTINCT p.id FROM ncaab_partidos p JOIN ncaab_recomendaciones r ON r.partido_id = p.id WHERE p.estado = 'programado' AND p.inicio > now() AND r.fija AND r.estado = 'activa'`);
-  const n = await vigilarBajas(true); if (rows.length) await generarRecomendaciones(rows.map((p) => p.id), null, { deporte: 'ncaab' });
-  for (const [d, pre] of [['nba', ''], ['ncaab', 'ncaab_']]) { const { rows: l } = await q(`SELECT DISTINCT p.id FROM ${pre}partidos p JOIN ${pre}recomendaciones_equipo r ON r.partido_id = p.id WHERE p.estado = 'programado' AND p.inicio > now() AND r.fija AND r.estado = 'activa'`); if (l.length) await generarEquipos(l.map((p) => p.id), d); }
-  await marcar(clave, r); log(`indicadores: ${JSON.stringify(r)}; partidos rehechos: NBA ${n}, NCAA ${rows.length}`);
+  const r = await actualizarIndicadores(); const n = await rehacer('nba'); const u = await rehacer('ncaab');
+  await marcar(clave, r); log(`indicadores: ${JSON.stringify(r)}; partidos rehechos: NBA ${n}, NCAA ${u}`);
 }
+// Rehace las líneas de equipos y jugadores de los partidos ya analizados que quedan por jugar de un deporte. Devuelve cuántos son.
+async function rehacer(deporte) {
+  const por = async (tabla, pre, suyo = '') => (await q(`SELECT DISTINCT p.id FROM ${pre}partidos p JOIN ${pre}${tabla} r ON ${suyo}r.partido_id = p.id WHERE ${suyo && `p.deporte = '${deporte}' AND `}p.estado = 'programado' AND p.inicio > now() AND r.fija AND r.estado = 'activa' ORDER BY p.id`)).rows.map((p) => p.id);
+  if (deporte === 'futbol') { const ids = [...new Set([...await por('recomendaciones', 'fut_'), ...await por('recomendaciones_jugador', 'fut_')])]; await rehacerFutbol(ids); return ids.length; }
+  const [pre, suyo] = { nba: ['', ''], ncaab: ['ncaab_', ''] }[deporte] ?? ['dep_', 'r.deporte = p.deporte AND ']; const jugadores = await por('recomendaciones', pre, suyo); const equipos = await por('recomendaciones_equipo', pre, suyo);
+  if (DEPORTES_BAJAS.includes(deporte)) await vigilarBajasEspn(deporte, true); else if (deporte === 'nba') await vigilarBajas(true); else if (jugadores.length) await (pre === 'dep_' ? generarJugadoresEspn(deporte, jugadores, null) : generarRecomendaciones(jugadores, null, { deporte }));
+  if (equipos.length && !DEPORTES_BAJAS.includes(deporte)) await generarEquipos(equipos, deporte); return new Set([...jugadores, ...equipos]).size;
+}
+// Al cambiar cómo se hacen las líneas (LINEAS), se rehacen una vez las de todos los partidos por jugar.
+const LINEAS = 1;
+async function lineasNuevas(deporte) { const clave = `lineas-${deporte}:${LINEAS}`; if (await hecha(clave)) return; const n = await rehacer(deporte); await marcar(clave, { partidos: n }); log(`${deporte}: líneas rehechas, ${n} partidos`); }
 
 // Fútbol americano y béisbol: lo mismo con lo que hizo cada equipo. Se miden otra vez el rival y los indicadores y se rehacen las líneas de equipo de los partidos que quedan.
 async function rivalDe(deporte) {
@@ -239,6 +248,7 @@ async function main() {
     ciclo(`datos-${d}`, 900000, async () => { const n = await calendarioEspn(d); const r = await backlogEspn(d); if (r.partidos) log(`${d}: ${n} partidos en calendario, ${r.partidos} terminados procesados`); avisar('datos', r.errores); cargados.add(d); });
     ciclo(`analisis-${d}`, 60000, async () => { if (cargados.has(d)) await analisis(d, (t) => capturaEspn(d, t)); });
   }
+  for (const d of ['nba', 'ncaab', 'futbol', ...Object.keys(DEPORTES_ESPN)]) ciclo(`lineas-${d}`, 3600000, () => lineasNuevas(d));
   for (const d of DEPORTES_RIVAL) ciclo(`rival-${d}`, 3600000, () => rivalDe(d));
   for (const d of DEPORTES_BAJAS) ciclo(`bajas-${d}`, 600000, async () => { const n = await vigilarBajasEspn(d); if (n) log(`${d}: cambian los lesionados, ${n} partidos recalculados`); });
   for (const d of DEPORTES_PLANTILLA) ciclo(`plantillas-${d}`, 600000, () => plantillas(d));

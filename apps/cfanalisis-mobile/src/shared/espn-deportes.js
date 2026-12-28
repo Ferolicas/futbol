@@ -1,6 +1,6 @@
 // Deportes cuyos datos salen de ESPN (espn.mjs): NHL y MLB con cuotas de DraftKings; NFL y NCAAF con las de Bet365. Lógica pura: mercados de jugador, caja de puntuación y reglas. Sin base de datos.
-// Jugadores: una línea fija en cada mercado, según su propio promedio de la temporada (lineasEspn).
-import { entero, lineaDeValores, media, medioPunto, siONo } from './lineas-fijas.js';
+// Jugadores: una línea en cada mercado, la que queda justo debajo de lo que se espera de él hoy (lineasEspn).
+import { lineaDeHoy, lineaDeValores, media, siONo } from './lineas-fijas.js';
 
 const ent = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : 0; };
 const reloj = (v) => { const [m, s] = String(v ?? '0:00').split(':').map(Number); return (m || 0) + (s || 0) / 60; };
@@ -69,7 +69,7 @@ function cajaAmericano(sm, extras) {
 }
 
 // uso: lo que mide cuánto jugó (y que jugó en ese papel). fijo: mercado sin línea, con su número. total: DraftKings lo da con más y menos.
-// medio: las líneas acaban en ,5, como las da Bet365 (22,8 → 22,5); si no, de número entero ("2 o más"). papel: lo mínimo de media para tener líneas de ese papel (quien lanza un pase suelto no es lanzador). abridores: ESPN anuncia quién va a abrir (dep_partidos.abridores) y solo él lleva líneas de lanzador (abre).
+// desde: lo mínimo para que salga un mercado (si no, 0,5). medio: las líneas de antes, sacadas del promedio, acababan en ,5; donde no lo pone eran de número entero ("2 o más"). papel: lo mínimo de media para tener líneas de ese papel (quien lanza un pase suelto no es lanzador). abridores: ESPN anuncia quién va a abrir (dep_partidos.abridores) y solo él lleva líneas de lanzador (abre).
 const nhl = (dk, nombre, valor, extra = {}) => ({ dk, nombre, valor, uso: 'pista', ...extra });
 const bat = (dk, nombre, valor) => ({ dk, nombre, valor, uso: 'turnos' }); const pit = (dk, nombre, valor, extra = {}) => ({ dk, nombre, valor, uso: 'abre', ...extra }); // solo cuentan los partidos que abre
 // Los nombres con los que Bet365 publica estos mercados en API-Sports no siempre son los suyos: manda el id (comprobados con las líneas y las estadísticas de los jugadores).
@@ -106,7 +106,7 @@ export const DEPORTES_ESPN = {
   nfl: americano('nfl', 1, { tipos: [2] }),
   ncaaf: americano('college-football', 2, { tipos: [2, 3], grupo: 80 }), // FBS; desde mediados de diciembre solo se juegan bowls, que ESPN no cuenta como temporada regular
   nhl: {
-    web: 'hockey/nhl', core: 'hockey/leagues/nhl', liga: 57, tipos: [2], periodos: 3, caja: cajaNhl, papel: { porteria: 45 },
+    web: 'hockey/nhl', core: 'hockey/leagues/nhl', liga: 57, desde: 1, tipos: [2], periodos: 3, caja: cajaNhl, papel: { porteria: 45 },
     mercados: {
       puntos: nhl('Points Milestones', 'Puntos', (s) => s.goles + s.asist), asist: nhl('Assists Milestones', 'Asistencias', (s) => s.asist),
       gol: nhl('Anytime Goalscorer', 'Marca gol', (s) => s.goles, { fijo: 1 }), gol2: nhl('To Score 2+ Goals', 'Marca 2 o más', (s) => s.goles, { fijo: 2 }), gol3: nhl('To Score 3+ Goals', 'Marca 3 o más', (s) => s.goles, { fijo: 3 }),
@@ -164,13 +164,13 @@ export function filasCuotasBet365(deporte, bets, plantilla) {
   return { filas: [...filas.values()], sinJugador: [...sinJugador] };
 }
 
-// Todas las líneas fijas de un jugador, solo de sus partidos de la temporada: [{ mercado, linea, escalon, de, cumplidos, racha_max, racha_fallo, racha, promedio, ahora }] (lineaDeValores). escalon: lo que tiene que hacer para cumplirla.
+// Todas las líneas de un jugador, el ,5 justo debajo de lo que se espera de él hoy (lineaDeHoy): [{ mercado, linea, escalon, de, cumplidos, racha_max, racha_fallo, racha, promedio, ahora }] (lineaDeValores). escalon: lo que tiene que hacer para cumplirla.
 // historial: stats de cada partido suyo, del más antiguo al más reciente. cambio: cuánto ha cambiado cada mercado respecto a su promedio (cambios, tendencia.mjs). Los de sí o no, si lo ha hecho en la mitad de sus partidos o más.
 export function lineasEspn(deporte, historial, cambio) {
-  const c = DEPORTES_ESPN[deporte]; const deMedio = (promedio) => (promedio >= 0.5 ? medioPunto(promedio) : null);
+  const c = DEPORTES_ESPN[deporte];
   return Object.entries(c.mercados).flatMap(([mercado, m]) => {
     const suyos = historial.filter((s) => s[m.uso] !== undefined && m.valor(s) !== undefined); if (!suyos.length || suyos.reduce((a, s) => a + s[m.uso], 0) / suyos.length < (c.papel?.[m.uso] ?? 0)) return [];
-    const x = suyos.map((s) => (m.fijo ? +(m.valor(s) >= m.fijo) : m.valor(s))); const l = lineaDeValores(x, m.fijo ? siONo : c.medio ? deMedio : entero, m.fijo ? null : media(x) * cambio[mercado]);
+    const x = suyos.map((s) => (m.fijo ? +(m.valor(s) >= m.fijo) : m.valor(s))); const l = m.fijo ? lineaDeValores(x, siONo, null) : lineaDeHoy(x, media(x) * cambio[mercado], { desde: c.desde });
     return l ? [{ mercado, ...l, linea: m.fijo ?? l.linea, escalon: m.fijo ?? Math.ceil(l.linea) }] : [];
   });
 }

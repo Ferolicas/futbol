@@ -12,7 +12,7 @@ const RES = `r.estado IN ('acierto','fallo')`; const ET = `to_char(p.inicio AT T
 const CON_CUOTA_NCAAB = ' AND (r.cuota IS NOT NULL OR r.ou IS NOT NULL)'; const RECIENTES_FUTBOL = ` AND p.competicion_id IN (${[...CON_TODO].join(',')}) AND p.inicio > now() - interval '30 days'`; const SOLO_CUOTA = new Set(['ncaab']);
 const OU = 'r.ou, r.ou_linea, r.ou_cuota';
 const jugadores = (deporte, pre, cte, j) => `WITH ${cte}
-  SELECT r.id, r.partido_id, r.jugador_id, j.nombre AS jugador, r.mercado, r.escalon, r.partidos_previos, r.cumplidos, r.frecuencia, r.fija, ${['nba', 'ncaab'].includes(deporte) ? 'r.probabilidad, ' : ''}r.cuota, r.valor, r.estado, r.valor_real, ${OU}, p.inicio, ${ET}, l.nombre AS local, v.nombre AS visitante
+  SELECT r.id, r.partido_id, r.jugador_id, j.nombre AS jugador, r.mercado, r.escalon, r.partidos_previos, r.cumplidos, r.frecuencia, r.fija, r.promedio, r.ahora, ${['nba', 'ncaab'].includes(deporte) ? 'r.probabilidad, ' : ''}r.cuota, r.valor, r.estado, r.valor_real, ${OU}, p.inicio, ${ET}, l.nombre AS local, v.nombre AS visitante
   FROM mostradas r JOIN ${pre}partidos p ON ${j('p')}p.id = r.partido_id JOIN ${pre}jugadores j ON ${j('j')}j.id = r.jugador_id JOIN ${pre}equipos l ON ${j('l')}l.id = p.local_id JOIN ${pre}equipos v ON ${j('v')}v.id = p.visitante_id WHERE ${RES}${deporte === 'ncaab' ? CON_CUOTA_NCAAB : ''}`;
 const equipos = (pre) => `WITH ${mostradasEquipoCTE(false, pre)}
   SELECT r.id, r.partido_id, r.equipo_id, e.abreviatura AS equipo_abr, e.nombre AS equipo, r.mercado, r.ambito, r.lado, r.linea, r.partidos_previos, r.cumplidos, r.frecuencia, r.probabilidad, r.fija, r.cuota, r.valor, r.estado, r.valor_real, ${OU}, p.inicio, ${ET}, l.nombre AS local, v.nombre AS visitante

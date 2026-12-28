@@ -99,7 +99,7 @@ export function ofertasEquipoEspn(x) {
   if (deMedio(Number(x.overUnder))) for (const [lado, a] of [['over', x.overOdds], ['under', x.underOdds]]) poner({ mercado: 'total_partido', k: null, lado, linea: Number(x.overUnder), cuota: decimal(a) }); return r;
 }
 
-// La cuota de una línea fija (equipos-calculo.mjs) del equipo k (0 local, 1 visitante): la de la primera casa que da esa misma línea, pague lo que pague. casas: [{ fuente, ofertas }] en orden. null si no la tiene ninguna.
+// La cuota de una línea (equipos-calculo.mjs) del equipo k (0 local, 1 visitante): la de la primera casa que da esa misma línea, pague lo que pague. casas: [{ fuente, ofertas }] en orden. null si no la tiene ninguna.
 export function ofertaDe(casas, { mercado, ambito, lado, linea }, k) {
   const de = mercado === 'total_partido' ? null : k;
   for (const { fuente, ofertas } of casas) { const oferta = ofertas.find((o) => o.mercado === mercado && o.ambito === ambito && o.k === de && o.lado === lado && o.linea === linea); if (oferta) return { fuente, oferta }; }

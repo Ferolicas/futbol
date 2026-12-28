@@ -89,10 +89,11 @@ export function traducirSeleccion(mid, seleccion, local, visitante, linea = null
 }
 
 // Mercados de jugador: nombre y texto de la línea.
+const desdeN = (n) => (n % 1 ? `Más de ${n}` : `${n} o más`);
 export const MERCADOS_JUGADOR_TEXTO = {
   92: () => 'Marca en cualquier momento', 231: () => 'Marca en cualquier momento', 218: () => 'Marca en cualquier momento',
   257: () => 'Marca o asiste', 354: () => 'Da una asistencia', 350: () => 'Recibe tarjeta',
-  240: (n) => `${n} o más tiros`, 241: (n) => `${n} o más tiros`, 213: (n) => `${n} o más entradas`, 266: (n) => `${n} o más faltas cometidas`, 267: (n) => `${n} o más paradas`,
+  240: (n) => `${desdeN(n)} tiros`, 241: (n) => `${desdeN(n)} tiros`, 213: (n) => `${desdeN(n)} entradas`, 266: (n) => `${desdeN(n)} faltas cometidas`, 267: (n) => `${desdeN(n)} paradas`,
 };
 export const NOMBRES_MERCADOS_JUGADOR = {
   92: 'Marca en cualquier momento', 231: 'Marca en cualquier momento (local)', 218: 'Marca en cualquier momento (visitante)', 257: 'Marca o asiste',
@@ -111,5 +112,5 @@ export function avanceJugador(rec, fila) {
   const stat = STAT_JUGADOR[rec.mercado_id];
   if (!stat || !fila) return null;
   const n = stat(fila) ?? 0;
-  return { real: `Lleva ${n} ${UNIDAD_JUGADOR[rec.mercado_id][n === 1 ? 0 : 1]}`, meta: `${rec.linea} o más`, ok: n >= Number(rec.linea), modo: 'mas', valor: n, objetivo: Number(rec.linea) };
+  return { real: `Lleva ${n} ${UNIDAD_JUGADOR[rec.mercado_id][n === 1 ? 0 : 1]}`, meta: desdeN(Number(rec.linea)), ok: n >= Number(rec.linea), modo: 'mas', valor: n, objetivo: Number(rec.linea) };
 }
