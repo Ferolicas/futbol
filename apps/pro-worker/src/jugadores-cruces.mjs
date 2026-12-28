@@ -4,6 +4,7 @@
 // Cuánto cuenta cada cosa en cada mercado se mide con las temporadas anteriores y esta, siempre con lo que se sabía antes de cada partido, y se vuelve a medir cada día con los de la noche anterior. Lógica pura.
 import { RACHA, ausente as yaFaltaba, seguirPlantillas } from './bajas.mjs';
 import { escalas } from './cruces.mjs';
+import { corrector, corregido } from './porcentajes.mjs';
 import { dia, resolverPlana } from './rival.mjs';
 
 const suma = (v) => { let s = 0; for (const x of v) s += x; return s; }; const red = (x) => Math.round(x * 1e4) / 1e4; const corto = (x) => Number(x.toPrecision(5)); const DIA = 864e5;
@@ -111,11 +112,15 @@ export function ajustarGente(c, temporadas, nombres, castigo = { ...CASTIGO, ...
   const papelDe = Object.fromEntries(Object.entries(papeles).flatMap(([p, x]) => Object.keys(x.mercados).map((m) => [m, p]))); const r3 = (x) => Math.round(x * 1000) / 1000; const comunes = new Map(); // los mercados que se miden con los mismos partidos comparten la mitad de las cuentas
   const mide = (m, hasta) => { const p = papelDe[m]; const l = Object.fromEntries(COLUMNAS.map((k) => [k, casos[m][k].v.subarray(0, hasta)])); const clave = `${p}|${hasta}`; return pesosDe(l, hasta, inds[p], lados[p], castigo, papeles[p].lista.length, papeles[p].mercados[m].minimo === undefined ? { get: () => comunes.get(clave), set: (x) => comunes.set(clave, x) } : null); };
   const error = {}; const pesos = {}; let n = 0; const previas = new Map();
+  // Lo que se decía de cada caso de una temporada con lo medido solo en las anteriores: [lo suyo, con el partido].
+  const pronostica = (m, w, i) => { const l = casos[m]; const p = papelDe[m]; const uno = w.uno(l.b.v[i], l.corta.v[i], inds[p].fila(l.ind.v[i])); return [uno, acota(uno + corrige(w.w2, uno, lados[p][l.lado.v[i]], { cede: l.cede.v[i], grupo: l.grupo.v[i], vuelve: l.vuelve.v[i], nuevo: l.nuevo.v[i], parado: l.parado.v[i] }), papeles[p].mercados[m].si)]; };
   for (const [m, l] of Object.entries(casos)) {
-    const total = l.t.n; n += total; let corte = 0; while (corte < total && l.t.v[corte] < ultima) corte++; const hoy = []; for (let i = corte; i < total; i++) if (Number.isFinite(l.prom.v[i])) hoy.push(i); const { si } = papeles[papelDe[m]].mercados[m];
-    if (corte >= NECESARIOS && hoy.length) { const w = mide(m, corte); const uno = hoy.map((i) => w.uno(l.b.v[i], l.corta.v[i], inds[papelDe[m]].fila(l.ind.v[i]))); const p = hoy.map((i, q) => acota(uno[q] + corrige(w.w2, uno[q], lados[papelDe[m]][l.lado.v[i]], { cede: l.cede.v[i], grupo: l.grupo.v[i], vuelve: l.vuelve.v[i], nuevo: l.nuevo.v[i], parado: l.parado.v[i] }), si)); const falla = (f) => { let s = 0; hoy.forEach((i, q) => { s += (f(i, q) - l.y.v[i]) ** 2; }); return r3(Math.sqrt(s / hoy.length)); };
-      error[m] = { n: hoy.length, media: r3(suma(hoy.map((i) => l.y.v[i])) / hoy.length), dice: r3(suma(p) / p.length), promedio: falla((i) => l.prom.v[i]), suyo: falla((i, q) => uno[q]), hoy: falla((i, q) => p[q]) }; hoy.forEach((i, q) => { const quien = l.quien[i - corte]; const o = previas.get(quien) ?? previas.set(quien, {}).get(quien); o[m] = p[q]; }); }
-    if (total >= NECESARIOS) pesos[m] = mide(m, total);
+    const total = l.t.n; n += total; const desde = (t) => { let i = 0; while (i < total && l.t.v[i] < t) i++; return i; }; const corte = desde(ultima); const hoy = []; for (let i = corte; i < total; i++) if (Number.isFinite(l.prom.v[i])) hoy.push(i); const { si } = papeles[papelDe[m]].mercados[m]; const y = (i) => l.y.v[i];
+    // Los de sí o no: lo que se decía y lo que pasó en cada temporada, para que lo que se diga sea lo que pasa (porcentajes.mjs).
+    const dicho = []; if (si) for (let t = 2; t < ultima; t++) { const c = desde(t); if (c < NECESARIOS) continue; const w = mide(m, c); for (let i = c; i < desde(t + 1); i++) dicho.push([pronostica(m, w, i)[1], y(i)]); } const corrige1 = (d) => corrector(d.map(([p]) => p), d.map(([, v]) => v));
+    if (corte >= NECESARIOS && hoy.length) { const w = mide(m, corte); const todos = []; for (let i = corte; i < total; i++) todos.push(pronostica(m, w, i)); const a = si ? corrige1(dicho) : null; const uno = hoy.map((i) => todos[i - corte][0]); const p = hoy.map((i) => corregido(a, todos[i - corte][1])); const falla = (f) => { let s = 0; hoy.forEach((i, q) => { s += (f(i, q) - y(i)) ** 2; }); return r3(Math.sqrt(s / hoy.length)); };
+      error[m] = { n: hoy.length, media: r3(suma(hoy.map(y)) / hoy.length), dice: r3(suma(p) / p.length), promedio: falla((i) => l.prom.v[i]), suyo: falla((i, q) => uno[q]), hoy: falla((i, q) => p[q]) }; hoy.forEach((i, q) => { const quien = l.quien[i - corte]; const o = previas.get(quien) ?? previas.set(quien, {}).get(quien); o[m] = p[q]; }); if (si) todos.forEach(([, v], q) => dicho.push([v, y(corte + q)])); }
+    if (total >= NECESARIOS) { pesos[m] = mide(m, total); if (si) pesos[m].ajuste = corrige1(dicho); }
   }
   return { casos: n, error, previas, modelo: resumen(c, g, papeles, puestos, pesos, temporadas.at(-1)) };
 }
@@ -151,7 +156,7 @@ const corrige = (dos, p, lado, x) => { let r = p * deLosEquipos(dos, lado); cons
 // Lo que se guarda: lo que haría cada jugador contra un rival cualquiera, cómo está cada equipo, su plantilla, los porteros o lanzadores que puede tener delante y lo que cuenta cada cosa.
 function resumen(c, g, papeles, puestos, pesos, { juegos }) {
   const v = (l) => [...l].map(corto); const delante = new Set(Object.values(papeles).map((p) => p.contra).filter(Boolean)); const vivos = [...g.jugadores].filter(([, x]) => x.n > 0 || !juegos.length); const r = { mercados: {}, jugadores: {}, equipos: {}, plantillas: {}, delante: {} };
-  for (const [m, { w2 }] of Object.entries(pesos)) r.mercados[m] = { w: v(w2.w), mu: v(w2.mu), sd: v(w2.sd), e: v(w2.e) };
+  for (const [m, { w2, ajuste }] of Object.entries(pesos)) r.mercados[m] = { w: v(w2.w), mu: v(w2.mu), sd: v(w2.sd), e: v(w2.e), ...(ajuste ? { ajuste } : {}) };
   for (const [clave, x] of vivos) {
     const [papel, id] = clave.split('|'); const suyos = {}; const ind = g.indicadores(papel, id); if (delante.has(papel)) (r.delante[papel] ??= {})[id] = v(ind); const todo = Float32Array.from([...ind, ...puestos[papel].map((q) => (q === x.puesto ? 1 : 0))]);
     for (const [m, y] of Object.entries(papeles[papel].mercados)) { if (!pesos[m]) continue; const [b, corta] = g.base(papel, id, m); if (y.minimo === undefined ? g.fijo(papel, id) : b >= y.minimo) suyos[m] = red(pesos[m].uno(b, corta, todo)); } if (Object.keys(suyos).length) (r.jugadores[id] ??= {})[papel] = { equipo: x.equipo, puesto: x.puesto, inicio: x.inicio, m: suyos };
@@ -174,7 +179,7 @@ export function esperarGente(c, modelo) {
     const suyo = modelo.jugadores[jugador]; if (!suyo) return null; const r = {}; const [suyos, otros] = [equipo, rival].map((e, k) => deEse(fuera, e, () => faltan(e, fuera[k])));
     for (const [papel, x] of Object.entries(suyo)) {
       const lado = deEse(fuera, `${papel}|${equipo}`, () => delLado(g, papeles, papel, { equipo, rival, campo, inicio, suyos, otros, delante: delante?.[papeles[papel].contra], del })); const estado = suEstado(x, g, equipo, inicio);
-      for (const [m, p] of Object.entries(x.m)) { if (EQ[m] !== papel || !modelo.mercados[m]) continue; const y = papeles[papel].mercados[m]; const grupo = y.l.reduce((a, [i, w]) => a + w * (suyos.puestos[x.puesto]?.[i] ?? 0), 0); const n = Math.max(0, p + corrige(modelo.mercados[m], p, lado, { cede: eq(rival).cede[x.puesto]?.[m] ?? 0, grupo, ...estado })); r[m] = y.si ? Math.min(1, n) : n; }
+      for (const [m, p] of Object.entries(x.m)) { if (EQ[m] !== papel || !modelo.mercados[m]) continue; const y = papeles[papel].mercados[m]; const grupo = y.l.reduce((a, [i, w]) => a + w * (suyos.puestos[x.puesto]?.[i] ?? 0), 0); const n = Math.max(0, p + corrige(modelo.mercados[m], p, lado, { cede: eq(rival).cede[x.puesto]?.[m] ?? 0, grupo, ...estado })); r[m] = y.si ? corregido(modelo.mercados[m].ajuste, Math.min(1, n)) : n; }
       for (const [m, y] of Object.entries(papeles[papel].mercados)) if (y.si && modelo.mercados[m] && x.m[m] === undefined) r[m] = 0; // de sí o no y sin guardar: es tan raro en él que no llega ni al mínimo para medirlo
     } return r;
   };

@@ -10,7 +10,7 @@ import { INDICADORES, ajustarJugadores } from './futbol-jugador-hoy.mjs';
 import { ajustarFutbol, arreglarEstadisticas, loDeJugador, pronosticarFutbol } from './futbol-rival.mjs';
 import { medirAparte } from './medir-aparte.mjs';
 
-const CLAVE = 'futbol-rival'; const CLAVE_JUGADORES = 'futbol-jugadores'; const CALCULO = 3; // súbelo al cambiar lo que se cuenta: los pesos guardados dejan de valer y se mide otra vez antes de usarlos
+const CLAVE = 'futbol-rival'; const CLAVE_JUGADORES = 'futbol-jugadores'; const CALCULO = 4; // súbelo al cambiar lo que se cuenta: los pesos guardados dejan de valer y se mide otra vez antes de usarlos
 // Cambia cuando terminan partidos, llegan sus estadísticas o cambia el día.
 const huella = async () => { const { rows: [r] } = await q(`SELECT count(*)::int AS n, count(*) FILTER (WHERE estadisticas_ok)::int AS e, count(*) FILTER (WHERE jugadores_ok)::int AS j, count(*) FILTER (WHERE indicadores_ok)::int AS i FROM fut_partidos WHERE estado = 'final'`); return [CALCULO, new Date().toISOString().slice(0, 10), r.n, r.e, r.j, r.i].join('|'); };
 const trozos = (l, n) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, i * n + n));

@@ -195,8 +195,8 @@ test('fútbol: cada equipo tiene una sola línea por mercado, la de justo debajo
   assert.equal(new Set(l.map((x) => x.mercado_id)).size, l.length); assert.ok(l.every((x) => !/Under|^u\//.test(x.seleccion)));
   assert.deepEqual([16, 5, 6, 26, 4, 19].map((id) => de(id).seleccion), ['Over 2.5', 'Over 2.5', 'Over 0.5', 'Over 1.5', 'Home -2.5', 'Home -0.5']);
   assert.deepEqual([57, 45, 56, 82, 80, 87, 211, 167, 164].map((id) => de(id).linea), [4.5, 10.5, 0.5, 1.5, 3.5, 7.5, 22.5, 1.5, 2.5]); // 7 córners en casa y 4 fuera: 5,5 de media y 5,4 hoy; empatado a córners con sus rivales, lleva +0,5
-  assert.deepEqual([32, 39, 48].map((id) => de(id)?.seleccion), ['Home', 'Home', 'Home']); assert.equal(de(8), undefined); // nunca marcan los dos
-  const v = lineasDe(10, liguilla(1), false); assert.deepEqual([17, 4, 39].map((id) => v.find((x) => x.mercado_id === id).seleccion), ['Over 2.5', 'Away -2.5', 'Away']); assert.equal(v.find((x) => x.mercado_id === 16), undefined);
+  const si = (p) => fl.lineasDeEquipo(10, liguilla(1).filter((r) => r.L === 10 || r.V === 10), true, { A: {}, B: {}, si: new Map(p) }).filter((x) => x.linea === null).map((x) => x.seleccion); assert.deepEqual([32, 39, 48, 8].map(de), [undefined, undefined, undefined, undefined]); assert.deepEqual(si([[32, 0.75], [39, 0.74], [48, 0.9], [8, 0.66]]).sort(), ['Home', 'Home', 'Yes']); // sin la probabilidad de hoy, los de sí o no no salen por muchas veces que lo haya hecho
+  const v = lineasDe(10, liguilla(1), false); assert.deepEqual([17, 4].map((id) => v.find((x) => x.mercado_id === id).seleccion), ['Over 2.5', 'Away -2.5']); assert.equal(v.find((x) => x.mercado_id === 16), undefined);
   const p = lineasDe(20, liguilla(1)); const suya = (id) => p.find((x) => x.mercado_id === id); assert.equal(suya(16), undefined); assert.deepEqual([suya(4).linea, suya(4).promedio, suya(4).seleccion], [2.5, -2.2, 'Home +2.5']); // no marca ningún gol: sin línea de goles suya
 });
 test('fútbol: las rachas, lo cumplido y la marcha salen de sus partidos en orden; sin el dato, el partido no cuenta', async () => {
@@ -255,8 +255,8 @@ test('fútbol: textos de las selecciones en español y registro de mercados', ()
 const fj = await import('../src/futbol-jugadores.mjs');
 test('fútbol jugadores: línea por lo que se espera hoy, su promedio y liquidación', () => {
   const f = (tiros, goles = 0, o = {}) => ({ tiros, goles, asistencias: 0, amarillas: 0, rojas: 0, entradas: null, faltas_cometidas: 1, paradas: null, sin: ['entradas'], ...o });
-  const l = fl.lineasDeJugador([f(3, 1), f(3), f(4, 2, { amarillas: 1 }), f(1, 1)], true); assert.deepEqual(l.map((x) => [x.mercado_id, x.linea, x.cumplidos, x.de, x.promedio]), [[92, 1, 3, 4, null], [257, 1, 3, 4, null], [240, 2.5, 3, 4, 2.8], [266, 0.5, 4, 4, 1]]); // sin entradas publicadas no es que hiciera 0
-  assert.deepEqual(fl.lineasDeJugador([f(3, 1)], false).map((x) => x.mercado_id), [92, 257, 241, 266]); assert.deepEqual(fl.lineasDeJugador([], true), []);
+  const l = fl.lineasDeJugador([f(3, 1), f(3), f(4, 2, { amarillas: 1 }), f(1, 1)], true); assert.deepEqual(l.map((x) => [x.mercado_id, x.linea, x.cumplidos, x.de, x.promedio]), [[240, 2.5, 3, 4, 2.8], [266, 0.5, 4, 4, 1]]); // sin entradas publicadas no es que hiciera 0
+  assert.deepEqual(fl.lineasDeJugador([f(3, 1)], false).map((x) => x.mercado_id), [241, 266]); assert.deepEqual(fl.lineasDeJugador([], true), []);
   const hoy = fl.lineasDeJugador([f(3, 1), f(3), f(4, 2), f(1)], true, { 92: 0.74, 257: 0.75, 354: 0.1, 350: 0.8, tiros: 1.44, faltas_cometidas: 1.26 }); // la línea y los de sí o no salen de lo que se espera hoy
   assert.deepEqual(hoy.map((x) => [x.mercado_id, x.linea, x.promedio, x.ahora]), [[257, 1, null, null], [350, 1, null, null], [240, 0.5, 2.8, 1.4], [266, 0.5, 1, 1.3]]);
   assert.equal(fj.resultadoJugador({ mercado_id: 240, linea: 3 }, { minutos: 80, tiros: 3 }), 'acierto'); assert.deepEqual([3, 2].map((tiros) => fj.resultadoJugador({ mercado_id: 240, linea: 2.5 }, { minutos: 80, tiros })), ['acierto', 'fallo']);
@@ -332,7 +332,7 @@ test('deportes de ESPN: cuotas de DraftKings y anulada si no jugó', () => {
 test('NHL, NFL y NCAAF: una línea por mercado, la de lo que se espera hoy', async () => {
   const { textoLinea, textoMarcha, textoMarchaEquipo, nombreMercado, normalizarPick } = await import('../../../app/pro/textos.js');
   const h = (tiros, goles = 0, asist = 0) => ({ pista: 9, goles, asist, tiros, bloqueos: 0, golpes: 0, pp: 0 }); const { MODELOS, cambios } = await import('../src/tendencia.mjs'); const lineas = (d, x) => ed.lineasEspn(d, x, cambios(MODELOS[d].jugador, x)); const nhl = lineas('nhl', [h(4, 1), h(2, 0, 1), h(3, 1), h(2)]); const de = (l, m) => l.find((x) => x.mercado === m);
-  assert.deepEqual(nhl.map((l) => l.mercado), ['tiros']); const gol = de(lineas('nhl', [h(4, 1), h(2, 1), h(3, 2)]), 'gol'); // marca en 2 de 4: no llega al 85 %
+  assert.deepEqual(nhl.map((l) => l.mercado), ['tiros']); const gol = de(ed.lineasEspn('nhl', [h(4, 1), h(2, 1), h(3, 2)], cambios(MODELOS.nhl.jugador, [h(4, 1), h(2, 1), h(3, 2)]), { gol: 0.8 }), 'gol');
   assert.deepEqual(de(nhl, 'tiros'), { mercado: 'tiros', linea: 2.5, escalon: 3, de: 4, cumplidos: 2, racha_max: 1, racha_fallo: 1, racha: 0, promedio: 2.8, ahora: 2.8 }); // 0,75 puntos de media no llega a 1
   assert.deepEqual([gol.cumplidos, gol.promedio, gol.escalon], [3, null, 1]); assert.equal(textoLinea({ mercado: 'tiros', escalon: 2, fija: true, promedio: 2.8, ahora: 3.1 }, 'nhl'), '2+'); assert.equal(textoLinea({ ...de(nhl, 'tiros'), fija: true }, 'nhl'), '2.5+'); // las de antes se quedan como estaban
   const f = (recepcion_larga, pases) => ({ inicio: 0, acarreos: 0, recepciones: 1, recepcion_larga, tds: 0, asistidas: 0, ...(pases === undefined ? {} : { pases, completados: 1, interceptados: 0 }) });
@@ -389,8 +389,8 @@ test('jugadores: sus líneas salen solo de sus partidos; sin jugada a jugada no 
   const h = (pts, q1, con_partes = true) => ({ pts, reb: 10, ast: 0, stl: 0, blk: 0, tpm: 0, con_partes, ...Object.fromEntries(nba.COLUMNAS_CUARTOS.map((c) => [c, 0])), q1_pts: q1 });
   const l = Object.fromEntries(nba.lineasDe([h(20, 6), h(9, 6), h(16, 0, false)]).map((x) => [x.mercado, x]));
   assert.deepEqual(l.pts, { mercado: 'pts', linea: 14.5, escalon: 15, de: 3, cumplidos: 2, racha_max: 1, racha_fallo: 1, racha: 1, promedio: 15, ahora: 15 }); assert.deepEqual(l.q1pts, { mercado: 'q1pts', linea: 5.5, escalon: 6, de: 2, cumplidos: 2, racha_max: 2, racha_fallo: 2, racha: 2, promedio: 6, ahora: 6 });
-  const dobles = (si, de) => nba.lineasDe(Array.from({ length: de }, (_, i) => h(i < si ? 20 : 9, 6))).find((x) => x.mercado === 'dd'); assert.equal(l.dd, undefined); assert.equal(dobles(16, 20), undefined); // el doble-doble, desde el 85 % de sus partidos
-  assert.deepEqual(dobles(17, 20), { mercado: 'dd', linea: 1, escalon: 1, de: 20, cumplidos: 17, racha_max: 17, racha_fallo: 0, racha: 0, promedio: null, ahora: null });
+  const dobles = (hoy) => nba.lineasDe(Array.from({ length: 20 }, (_, i) => h(i < 17 ? 20 : 9, 6)), 'nba', { hoy }).find((x) => x.mercado === 'dd'); assert.equal(l.dd, undefined); assert.equal(dobles(null), undefined); assert.equal(dobles({ dd: 0.74 }), undefined); // el doble-doble, por lo probable que es hoy y no por las veces que lo ha hecho
+  assert.deepEqual(dobles({ dd: 0.75 }), { mercado: 'dd', linea: 1, escalon: 1, de: 20, cumplidos: 17, racha_max: 17, racha_fallo: 0, racha: 0, promedio: null, ahora: null });
   assert.ok(!l.ast && !l.td); assert.deepEqual(nba.lineasDe([]), []);
 });
 test('jugadores: rachas de una línea, la más larga, en cuántos suele fallar y por cuál va', async () => { const { rachas } = await import('../src/lineas-fijas.mjs');

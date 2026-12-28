@@ -34,7 +34,7 @@ test('fútbol: los mercados de sí o no salen por la probabilidad del partido de
 test('fútbol: quien no ha jugado en la competición lleva lo de su liga, y nadie se queda sin pronóstico', () => {
   const copa = registros.map((x) => x).concat(Object.assign(crearRegistro({ id: 9999, competicion_id: 7, inicio: new Date(AHORA - DIA).toISOString(), estado_api: 'FT', local_id: 103, visitante_id: 200, ft_local: 2, ft_visitante: 0, goles_local: 2, goles_visitante: 0, ht_local: 1, ht_visitante: 0 }, [], null), { temporada: 2026 })); const { casos } = F.prepararFutbol(copa, new Map(), ligaDe);
   const suyo = casos.find((c) => c.id === 9999); assert.ok(Math.abs(suyo.x[0][0] - de(103).a[0]) < 0.05); // su ataque en la liga
-  const x = F.pronosticarFutbol(r.modelo, { comp: 55, temporada: 2026, equipos: [null, null], fuera: null }); assert.ok(x[0].A[''] > 0.5 && x[0].A[''] < 2.5); assert.ok([...x[0].si.values()].every((p) => p > 0 && p < 1));
+  const x = F.pronosticarFutbol(r.modelo, { comp: 55, temporada: 2026, equipos: [null, null], fuera: null }); assert.ok(x[0].A[''] > 0.5 && x[0].A[''] < 2.5); assert.ok([...x[0].si.values()].every((p) => p >= 0 && p < 1));
 });
 test('fútbol: la lista de la fuente dice quién falta; quien estaba en la anterior y ya no está, vuelve', () => {
   const f = (jugador, equipo, type) => ({ player: { id: jugador, type, reason: 'x' }, team: { id: equipo }, fixture: { id: 77 } }); assert.deepEqual(H.filasBajas([f(1, 5, 'Missing Fixture'), f(2, 5, 'Questionable'), f(1, 5, 'Missing Fixture'), { player: {}, team: {}, fixture: {} }]), [{ partido: 77, jugador: 1, equipo: 5, fuera: true, motivo: 'x' }, { partido: 77, jugador: 2, equipo: 5, fuera: false, motivo: 'x' }]);

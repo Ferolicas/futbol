@@ -81,7 +81,7 @@ const americano = (web, liga, extra) => ({
     pases: ame(325, 'Intentos de pase', (s) => s.pases, { uso: 'pases' }), completados: ame(326, 'Pases completados', (s) => s.completados, { uso: 'pases' }),
     interceptados: ame(345, 'Intercepciones lanzadas', (s) => s.interceptados, { uso: 'pases', escalones: 329 }), pase_largo: ame(342, 'Pase más largo', (s) => s.pase_largo, { uso: 'pases' }),
     acarreos: ame(332, 'Acarreos', (s) => s.acarreos), recepciones: ame(98, 'Recepciones', (s) => s.recepciones), recepcion_larga: ame(327, 'Recepción más larga', (s) => s.recepcion_larga),
-    td: ame(47, 'Marca touchdown', (s) => s.tds, { fijo: 1, desde: 0.85 }), td2: ame(361, 'Marca 2 o más touchdowns', (s) => s.tds, { fijo: 2, desde: 0.85 }),
+    td: ame(47, 'Marca touchdown', (s) => s.tds, { fijo: 1 }), td2: ame(361, 'Marca 2 o más touchdowns', (s) => s.tds, { fijo: 2 }),
     asistidas: ame(85, 'Placajes asistidos', (s) => s.asistidas), puntos_pie: ame(334, 'Puntos del pateador', (s) => s.puntos_pie, { uso: 'pateador' }),
   },
   columnas: [['PAS', (s) => (s.pases === undefined ? undefined : `${s.completados}/${s.pases}`)], ['ACA', (s) => s.acarreos], ['REC', (s) => s.recepciones], ['LAR', (s) => s.recepcion_larga], ['TD', (s) => s.tds], ['PLA', (s) => s.asistidas], ['PIE', (s) => s.puntos_pie]],
@@ -110,7 +110,7 @@ export const DEPORTES_ESPN = {
     web: 'hockey/nhl', core: 'hockey/leagues/nhl', liga: 57, desde: 1, tipos: [2], periodos: 3, caja: cajaNhl, papel: { porteria: 45 },
     mercados: {
       puntos: nhl('Points Milestones', 'Puntos', (s) => s.goles + s.asist), asist: nhl('Assists Milestones', 'Asistencias', (s) => s.asist),
-      gol: nhl('Anytime Goalscorer', 'Marca gol', (s) => s.goles, { fijo: 1, desde: 0.85 }), gol2: nhl('To Score 2+ Goals', 'Marca 2 o más', (s) => s.goles, { fijo: 2, desde: 0.85 }), gol3: nhl('To Score 3+ Goals', 'Marca 3 o más', (s) => s.goles, { fijo: 3, desde: 0.85 }),
+      gol: nhl('Anytime Goalscorer', 'Marca gol', (s) => s.goles, { fijo: 1 }), gol2: nhl('To Score 2+ Goals', 'Marca 2 o más', (s) => s.goles, { fijo: 2 }), gol3: nhl('To Score 3+ Goals', 'Marca 3 o más', (s) => s.goles, { fijo: 3 }),
       tiros: nhl('Shots on Goal Milestones', 'Tiros a puerta', (s) => s.tiros), bloqueos: nhl('Blocked Shots Milestones', 'Tiros bloqueados', (s) => s.bloqueos),
       pp: nhl('Powerplay Points Milestones', 'Puntos en superioridad', (s) => s.pp), paradas: nhl('Goalkeeper Saves Milestones', 'Paradas', (s) => s.paradas, { uso: 'porteria' }),
     },
@@ -171,12 +171,12 @@ export function filasCuotasBet365(deporte, bets, plantilla) {
 }
 
 // Todas las líneas de un jugador, el ,5 justo debajo de lo que se espera de él hoy (lineaDeHoy): [{ mercado, linea, escalon, de, cumplidos, racha_max, racha_fallo, racha, promedio, ahora }] (lineaDeValores). escalon: lo que tiene que hacer para cumplirla.
-// historial: stats de cada partido suyo, del más antiguo al más reciente. hoy: { mercado: lo que se espera de él en el partido de hoy } (hoyJugadores, jugadores-datos.mjs), o null; en lo que no sepa, cambio: cuánto ha cambiado cada mercado respecto a su promedio (cambios, tendencia.mjs). Los de sí o no, si hoy llega a su mínimo (`desde`: touchdown y gol, el 85 %).
+// historial: stats de cada partido suyo, del más antiguo al más reciente. hoy: { mercado: lo que se espera de él en el partido de hoy } (hoyJugadores, jugadores-datos.mjs), o null; en lo que no sepa, cambio: cuánto ha cambiado cada mercado respecto a su promedio (cambios, tendencia.mjs). Los de sí o no, si hoy llega al 75 %.
 export function lineasEspn(deporte, historial, cambio, hoy = null) {
   const c = DEPORTES_ESPN[deporte];
   return Object.entries(c.mercados).flatMap(([mercado, m]) => {
     const suyos = historial.filter((s) => s[m.uso] !== undefined && m.valor(s) !== undefined); if (!suyos.length || suyos.reduce((a, s) => a + s[m.uso], 0) / suyos.length < (c.papel?.[m.uso] ?? 0)) return [];
-    const x = suyos.map((s) => (m.fijo ? +(m.valor(s) >= m.fijo) : m.valor(s))); const suyo = hoy?.[mercado]; const l = m.fijo ? lineaDeValores(x, (total) => siONo(m.desde)(suyo ?? total), null) : lineaDeHoy(x, suyo ?? media(x) * cambio[mercado], { desde: c.desde });
+    const x = suyos.map((s) => (m.fijo ? +(m.valor(s) >= m.fijo) : m.valor(s))); const suyo = hoy?.[mercado]; const l = m.fijo ? lineaDeValores(x, siONo(suyo), null) : lineaDeHoy(x, suyo ?? media(x) * cambio[mercado], { desde: c.desde });
     return l ? [{ mercado, ...l, linea: m.fijo ?? l.linea, escalon: m.fijo ?? Math.ceil(l.linea) }] : [];
   });
 }

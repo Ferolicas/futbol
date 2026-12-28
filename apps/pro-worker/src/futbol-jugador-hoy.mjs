@@ -2,8 +2,8 @@
 // 1) De cada jugador, en cada competición, cuánto hace por minuto en cada indicador (cuentan más sus últimos partidos y, con pocos minutos, se acerca a lo normal de su puesto) y cuántos minutos juega según salga de inicio o desde el banquillo.
 // 2) Lo que hará hoy en cada mercado sale de cruzarlo con lo que se espera hoy de los dos equipos (futbol-rival.mjs): más tiros contra quien deja tirar, más entradas contra quien tiene el balón, más paradas contra quien más tira.
 // Cuánto cuenta cada cosa se mide a diario con todos los partidos jugados en las competiciones que publican todos los indicadores (ajustarJugadores).
-import { aplica, regresiones } from './cruces.mjs';
-import { curva, logistica, logit } from './futbol-rival.mjs';
+import { regresiones } from './cruces.mjs';
+import { aplica, corrector, corregido } from './porcentajes.mjs';
 
 // Lo que hace un jugador: goles, asistencias, tiros, tiros a puerta, xG, xGOT, xA, ocasiones creadas, ocasiones claras creadas y falladas, pases y acertados, duelos y ganados, entradas, intercepciones, balones perdidos, toques, toques en el área rival, faltas y tarjetas. De los porteros: paradas, goles encajados, xG y xGOT en contra.
 export const INDICADORES = ['goles', 'asistencias', 'tiros', 'tiros_puerta', 'xg', 'xgot', 'xa', 'pases_clave', 'claras_creadas', 'claras_falladas', 'pases', 'pases_ok', 'duelos', 'duelos_ganados', 'entradas', 'intercepciones', 'perdidas', 'toques', 'toques_area', 'faltas_cometidas', 'faltas_recibidas', 'amarillas', 'rojas', 'regates', 'paradas', 'encajados', 'xga', 'xgota'];
@@ -36,7 +36,7 @@ function rasgos(m, tasa, min, sale, yo, el) {
 
 export const SI_NO = { 92: 1, 257: 1, 354: 1, 350: 1 };
 // Lo que dice un mercado, corregido (los de sí o no).
-const ajustada = (w, q, n) => (w.ajuste ? curva(aplica(w.ajuste[q], [logit(n)])) : n);
+const ajustada = (w, q, n) => (w.ajuste ? corregido(w.ajuste[q], n) : n);
 // Mide cuánto cuenta cada cosa. filas: los partidos de todos los jugadores con minutos, en orden, con comp y temporada. esperados: Map partido → Map equipo → lo que se esperaba de él. Devuelve { modelo, casos, error }: antes y con la alineación oficial. error: en el último mes, medido solo con lo de antes: lo que se equivoca el promedio del jugador y lo que se equivoca esto.
 const DIA = 864e5; const PRUEBA = 30; const NECESARIOS = 300; const suma = (v) => v.reduce((a, b) => a + b, 0);
 export function ajustarJugadores(filas, esperados) {
@@ -48,7 +48,7 @@ export function ajustarJugadores(filas, esperados) {
   const medir = (l) => Object.fromEntries(Object.entries(MERCADOS).map(([id, m]) => { const suyos = l.filter((c) => c.portero === !!m.portero && (!m.portero || c.f.titular)); if (suyos.length < NECESARIOS) return [id, null]; const y = [suyos.map((c) => m.valor(c.f))]; const pesos = (q) => { const X = suyos.map((c) => rasgos(m, c.tasa, c.min[q], c.sale, c.yo, c.el)); return regresiones(X, y, Array.from(X[0], (_, i) => (m.portero ? CASTIGO.portero : i ? CASTIGO.campo : 1)))[0]; }; const antes = pesos(0); return [id, [antes, m.portero ? antes : pesos(1)]]; }));
   if (casos.length < 10 * NECESARIOS) return { casos: casos.length };
   // Los de sí o no prometen de más si se miden con los mismos partidos con los que se aprende: se corrigen con lo que pasó en los siguientes (el último tercio).
-  const dice = (w, m, c, q) => Math.max(0, aplica(w[q], rasgos(m, c.tasa, c.min[q], c.sale, c.yo, c.el))); const conAjuste = (l) => { const corte = Math.floor((l.length * 2) / 3); const antes = medir(l.slice(0, corte)); const w = medir(l); const despues = l.slice(corte); for (const id of Object.keys(SI_NO)) { if (!antes[id] || !w[id]) continue; const m = MERCADOS[id]; const suyos = despues.filter((c) => !c.portero); w[id].ajuste = [0, 1].map((q) => logistica(suyos.map((c) => [logit(dice(antes[id], m, c, q))]), suyos.map((c) => m.valor(c.f)), 1)); } return w; };
+  const dice = (w, m, c, q) => Math.max(0, aplica(w[q], rasgos(m, c.tasa, c.min[q], c.sale, c.yo, c.el))); const conAjuste = (l) => { const corte = Math.floor((l.length * 2) / 3); const antes = medir(l.slice(0, corte)); const w = medir(l); const despues = l.slice(corte); for (const id of Object.keys(SI_NO)) { if (!antes[id] || !w[id]) continue; const m = MERCADOS[id]; const suyos = despues.filter((c) => !c.portero); w[id].ajuste = [0, 1].map((q) => corrector(suyos.map((c) => dice(antes[id], m, c, q)), suyos.map((c) => m.valor(c.f)))); } return w; };
   const corte = Math.max(...casos.map((c) => c.f.inicio)) - PRUEBA * DIA; const viejos = conAjuste(casos.filter((c) => c.f.inicio < corte)); const error = {}; const nuevos = casos.filter((c) => c.f.inicio >= corte); const r3 = (l) => Math.round(1000 * Math.sqrt(suma(l) / l.length)) / 1000;
   for (const [id, m] of Object.entries(MERCADOS)) {
     const l = nuevos.filter((c) => c.portero === !!m.portero && (!m.portero || c.f.titular)); if (!viejos[id] || !l.length) continue; const falla = (f) => r3(l.map((c) => (f(c) - m.valor(c.f)) ** 2)); const hoy = (q) => (c) => ajustada(viejos[id], q, dice(viejos[id], m, c, q)); error[id] = { n: l.length, promedio: falla((c) => c.promedio[id] / c.n), hoy: falla(hoy(0)), once: falla(hoy(1)) };

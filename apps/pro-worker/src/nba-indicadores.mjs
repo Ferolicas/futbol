@@ -17,7 +17,7 @@ const CRUCES = { jugadores: [`nba_crosswalk/nba_player_crosswalk_${ANYO}.parquet
 const TOTALES = ficherosTotales(ANYO); const PARTIDO = Object.fromEntries(Object.entries(FICHEROS_PARTIDO).map(([k, [carpeta, nombre, cols]]) => [k, [`${carpeta}/${nombre}_${ANYO}.parquet`, cols]]));
 const bajar = async (lista) => Object.fromEntries(await Promise.all(Object.entries(lista).map(async ([k, [ruta, cols]]) => { const b = await descargar(ruta); if (!b) throw new Error(`no está ${ruta}`); return [k, await columnas(b, cols)]; })));
 // Cuándo se publicó lo último de lo que se usa: cambia si hay algo nuevo. CALCULO: súbelo al cambiar lo que se mide, para que se mida otra vez al arrancar.
-const CALCULO = 4;
+const CALCULO = 5;
 export const ultimaPublicacion = async () => `${CALCULO}|${new Date(Math.max(...await Promise.all([...Object.values(TOTALES), ...Object.values(PARTIDO), ...Object.values(CRUCES), ...['nba', 'ncaab'].flatMap((d) => [ficheroEquipos(d, ANYO), ficheroJugadores(d, ANYO)])].map(([ruta]) => publicado(ruta))))).toISOString()}`;
 
 async function cargar() {

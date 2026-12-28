@@ -4,10 +4,10 @@
 // 3) Lo del partido (goles, córners, hándicaps…) es la suma o la resta de lo que se espera de los dos, y los mercados de sí o no salen de esos mismos números, nunca de cuántas veces los ha cumplido. Cuánto cuenta cada cosa se mide a diario con todos los partidos jugados (ajustarFutbol).
 // Si un equipo aún no ha jugado en la competición, cuenta lo de su liga local, como en las líneas (futbol-lineas.mjs).
 import { cambioHoy, guardable, seguirPlantillas } from './bajas.mjs';
-import { aplica, regresiones } from './cruces.mjs';
-import { MERCADOS_SI_NO, minimoSiNo } from './futbol-lineas.mjs';
+import { regresiones } from './cruces.mjs';
+import { AMBOS_MARCAN, MERCADOS_SI_NO, minimoSiNo } from './futbol-lineas.mjs';
 import { parsearSeleccion, vista } from './futbol-motor.mjs';
-import { resolver } from './indicadores-baloncesto.mjs';
+import { aplica, corrector, corregido, curva, logistica, logit } from './porcentajes.mjs';
 
 // Los indicadores de un equipo. Los que hay en todas las competiciones, como en vista() (futbol-motor.mjs): goles, goles de cada parte, tiros, tiros a puerta, córners, tarjetas, faltas, fueras de juego, posesión, si marca (la portería a cero del rival), amarillas y rojas.
 // Y los que solo se publican en las principales (futbol-espn.mjs): xG, xGOT, asistencias, xA, ocasiones creadas, acierto en el pase, intercepciones, entradas ganadas y despejes.
@@ -117,8 +117,6 @@ export const esperado = (pesos, x, completa) => {
 };
 
 // ───────── los mercados de sí o no ─────────
-export const logit = (p) => { const q = Math.min(0.999, Math.max(0.001, p)); return Math.log(q / (1 - q)); };
-export const curva = (z) => 1 / (1 + Math.exp(-z));
 // Cuántas veces pasa cada cosa si cada equipo hace, de media, lo que se espera de él (Poisson). a y b: lo que se espera de los dos.
 const veces = (m, n) => { const r = [Math.exp(-m)]; for (let i = 1; i < n; i++) r.push((r[i - 1] * m) / i); return r; }; const alguno = (m) => 1 - Math.exp(-m); const poco = (m) => Math.max(0.03, m ?? 0);
 const masQue = (a, b, n) => { const x = veces(poco(a), n); const y = veces(poco(b), n); let r = 0; let menos = 0; for (let i = 0; i < n; i++) { r += x[i] * menos; menos += y[i]; } return r; }; const marcadores = (a, b, si) => { const x = veces(poco(a), 10); const y = veces(poco(b), 10); let r = 0; for (let i = 0; i < 10; i++) for (let j = 0; j < 10; j++) if (si(i, j)) r += x[i] * y[j]; return r; };
@@ -128,17 +126,6 @@ const SALE = { 8: (a, b) => alguno(poco(a[0])) * alguno(poco(b[0])), 34: (a, b) 
 // Lo que dice el partido de un mercado: lo que se espera de los dos en cada indicador, el campo y cuántas veces pasaría con esos números. Y, donde están todos, una corrección con los 18 de los dos equipos.
 const todos = (yo, rival) => Float64Array.from([...LOS18.map((i) => yo[i]), ...LOS18.map((i) => rival[i])]); const conTodos = (x) => x.every((v) => LOS18.every((i) => v[i] !== null));
 const rasgosSiNo = (yo, rival, id, campo) => Float64Array.from([...EN_TODAS.map((i) => yo[i]), ...EN_TODAS.map((i) => rival[i]), campo, SALE[id] ? logit(SALE[id](yo, rival)) : 0]);
-// La probabilidad de 1 según x: cada columna en la misma escala y frenada. base: lo que ya decía otra medida (en logit), si esta solo la corrige. Devuelve { pesos, fijo } para aplica().
-export function logistica(X, y, castigo = 30, base = null) {
-  const n = X.length; const P = X[0].length; const mu = new Float64Array(P); const sd = new Float64Array(P); for (const x of X) for (let k = 0; k < P; k++) mu[k] += x[k] / n; for (const x of X) for (let k = 0; k < P; k++) sd[k] += (x[k] - mu[k]) ** 2 / n; for (let k = 0; k < P; k++) sd[k] = Math.sqrt(sd[k]) || 1;
-  const m = suma(y) / n; let fijo = base ? 0 : logit(Math.min(0.999, Math.max(0.001, m))); let w = new Float64Array(P); const t = new Float64Array(P + 1); t[P] = 1;
-  for (let v = 0; v < 8; v++) {
-    const A = Array.from({ length: P + 1 }, () => new Float64Array(P + 1)); const z = new Float64Array(P + 1);
-    X.forEach((x, i) => { const b = base ? base[i] : 0; let s = fijo + b; for (let k = 0; k < P; k++) { t[k] = (x[k] - mu[k]) / sd[k]; s += w[k] * t[k]; } const p = curva(s); const f = Math.max(p * (1 - p), 1e-6); const r = y[i] - p + f * (s - b); for (let k = 0; k <= P; k++) { z[k] += t[k] * r; const a = f * t[k]; const fila = A[k]; for (let j = 0; j <= k; j++) fila[j] += a * t[j]; } });
-    for (let k = 0; k < P; k++) A[k][k] += castigo; const s = resolver(A, z, 1e-6); const cambio = Math.max(Math.abs(s[P] - fijo), ...w.map((q, k) => Math.abs(s[k] - q))); w = Float64Array.from(s.slice(0, P)); fijo = s[P]; if (cambio < 1e-4) break;
-  }
-  const pesos = [...w].map((q, k) => q / sd[k]); return { pesos, fijo: fijo - suma(pesos.map((q, k) => q * mu[k])) };
-}
 const espera = (pesos, caso) => caso.x.map((x) => esperado(pesos, x, caso.completa));
 export function pesosSiNo(casos, pesos) {
   const e = casos.map((c) => espera(pesos, c));
@@ -148,8 +135,14 @@ export function pesosSiNo(casos, pesos) {
     return { ...m, mas: logistica(r.map(([, x, q]) => todos(x[q], x[1 - q])), r.map(([c, , q]) => c.hecho[q][k]), CASTIGO.siNo, r.map((x) => aplica(m, suyo(x)))) };
   });
 }
+// Los mismos pesos, con lo que se dice corregido con lo que pasó: se aprende con los dos primeros tercios de los partidos y se mira qué pasó en el último.
+export function siNoCorregido(casos, pesos) {
+  const corte = Math.floor((casos.length * 2) / 3); const de = casos.slice(0, corte); const p = pesosFutbol(de); const s = pesosSiNo(de, p); const dicho = SI_NO.map(() => [[], []]);
+  for (const c of casos.slice(corte)) { const x = espera(p, c); for (const q of [0, 1]) { const pr = probabilidades(s, x, q); SI_NO.forEach(({ id }, k) => { if (c.hecho[q][k] === null || !pr.has(id) || (q && AMBOS_MARCAN.has(id))) return; /* lo de los dos equipos, una vez por partido */ dicho[k][0].push(pr.get(id)); dicho[k][1].push(c.hecho[q][k]); }); } }
+  return pesosSiNo(casos, pesos).map((m, k) => ({ ...m, ajuste: corrector(...dicho[k]) }));
+}
 // La probabilidad de cada mercado para un equipo (q: 0 local, 1 visitante): Map mercado → 0 a 1. x: lo que se espera de los dos.
-export const probabilidades = (siNo, x, q) => new Map(siNo.flatMap((m) => (m.normal === null ? [] : [[m.id, curva(aplica(m, rasgosSiNo(x[q], x[1 - q], m.id, q ? -0.5 : 0.5)) + (m.mas && conTodos(x) ? aplica(m.mas, todos(x[q], x[1 - q])) : 0))]])));
+export const probabilidades = (siNo, x, q) => new Map(siNo.flatMap((m) => (m.normal === null ? [] : [[m.id, corregido(m.ajuste, curva(aplica(m, rasgosSiNo(x[q], x[1 - q], m.id, q ? -0.5 : 0.5)) + (m.mas && conTodos(x) ? aplica(m.mas, todos(x[q], x[1 - q])) : 0)))]])));
 
 // ───────── el partido de hoy ─────────
 // Mide cuánto cuenta cada cosa y deja cómo está hoy cada equipo en cada competición. Devuelve { modelo, equipos: [{ comp, temporada, equipo, datos }], error }. error: en el último mes, pronosticado solo con lo de antes.
@@ -158,7 +151,7 @@ export function ajustarFutbol(registros, jugadores, ligaDe) {
   const { casos, estados, plantillas, completas, escalas } = prepararFutbol(registros, jugadores, ligaDe); if (casos.length < 1000) return { casos: casos.length };
   const corte = casos.at(-1).inicio - PRUEBA * DIA; const antes = casos.filter((c) => c.inicio < corte); const ultimos = casos.filter((c) => c.inicio >= corte); let error = null;
   if (antes.length >= 1000 && ultimos.length) {
-    const pesos = pesosFutbol(antes); const siNo = pesosSiNo(antes, pesos); const e = NOMBRES.map(() => ({ hoy: 0, promedio: 0, n: 0 })); const p = { dice: 0, si: 0, n: 0 }; const sumas = new Map(); const medias = new Map();
+    const pesos = pesosFutbol(antes); const siNo = siNoCorregido(antes, pesos); const e = NOMBRES.map(() => ({ hoy: 0, promedio: 0, n: 0 })); const p = { dice: 0, si: 0, n: 0 }; const sumas = new Map(); const medias = new Map();
     for (const c of casos) { const ref = c.equipos.map((x) => sumas.get(`${clave(c.comp, c.temporada)}|${x}`)); if (c.inicio >= corte) medias.set(c.id, ref.map((x) => x && ESTADISTICAS.map((_, k) => (x[2 * k + 1] ? x[2 * k] / x[2 * k + 1] : null)))); c.equipos.forEach((x, l) => { const s = [...sumas.get(`${clave(c.comp, c.temporada)}|${x}`) ?? new Array(2 * K).fill(0)]; c.crudo[l].forEach((n, k) => { if (n !== null) { s[2 * k] += n; s[2 * k + 1]++; } }); sumas.set(`${clave(c.comp, c.temporada)}|${x}`, s); }); }
     for (const c of ultimos) { const x = espera(pesos, c); for (const q of [0, 1]) { c.crudo[q].slice(0, SI_NO_CON).forEach((n, k) => { const m = medias.get(c.id)[q]?.[k]; if (n === null || m == null) return; e[k].hoy += (n - x[q][k]) ** 2; e[k].promedio += (n - m) ** 2; e[k].n++; }); const pr = probabilidades(siNo, x, q); SI_NO.forEach(({ id }, k) => { const h = pr.get(id); if (c.hecho[q][k] === null || !(h >= minimoSiNo(id))) return; p.dice += h; p.si += c.hecho[q][k]; p.n++; }); } }
     const r2 = (x) => Math.round(x * 100) / 100; error = { partidos: ultimos.length, ...Object.fromEntries(NOMBRES.map((n, k) => [n, e[k].n ? { promedio: r2(Math.sqrt(e[k].promedio / e[k].n)), hoy: r2(Math.sqrt(e[k].hoy / e[k].n)) } : null])), siNo: p.n ? { n: p.n, dice: r2((100 * p.dice) / p.n), acierta: r2((100 * p.si) / p.n) } : null };
@@ -166,7 +159,7 @@ export function ajustarFutbol(registros, jugadores, ligaDe) {
   const pesos = pesosFutbol(casos); const equipos = []; for (const [c, s] of estados) { const [comp, temporada] = c.split('|').map(Number); for (const e of s.equipos) { const x = s.ahora(e); equipos.push({ comp, temporada, equipo: e, datos: { a: [...x.a].map(red), d: [...x.d].map(red), plantilla: guardable(plantillas.get(c).plantilla(e)) } }); } }
   // esperado: lo que se esperaba en cada partido de las competiciones con todos los indicadores, para medir a los jugadores (futbol-jugador-hoy.mjs).
   const esperados = new Map(casos.filter((c) => c.completa).map((c) => [c.id, new Map(espera(pesos, c).map((x, q) => [c.equipos[q], x]))]));
-  return { casos: casos.length, error, equipos, esperados, modelo: { pesos, siNo: pesosSiNo(casos, pesos), escalas, completas: [...completas], medias: Object.fromEntries([...estados].map(([c, s]) => [c, [...s.media].map(red)])) } };
+  return { casos: casos.length, error, equipos, esperados, modelo: { pesos, siNo: siNoCorregido(casos, pesos), escalas, completas: [...completas], medias: Object.fromEntries([...estados].map(([c, s]) => [c, [...s.media].map(red)])) } };
 }
 // Lo que se espera de los dos en un partido que viene. equipos: los datos de cada uno (los de esa competición o, si no ha jugado en ella, los de su liga; null si no se sabe nada). fuera: [Set, Set] de los jugadores de cada uno que no juegan, o null si no se sabe. Devuelve [del local, del visitante]: { A: { estadística: n }, B: lo mismo del rival, si: Map mercado → probabilidad }.
 export function pronosticarFutbol(modelo, { comp, temporada, equipos, fuera }) {
