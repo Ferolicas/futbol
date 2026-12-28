@@ -2,7 +2,7 @@
 // 1) Lo suyo: cada indicador del jugador, a la larga y en sus últimos partidos, cerca de lo normal de su puesto mientras lleva pocos. De ahí sale lo que haría contra un rival cualquiera.
 // 2) Encima, el partido de hoy: el ataque y la defensa de los dos equipos en cada indicador, lo que el rival deja hacer a los de su puesto, el portero o el lanzador que tiene delante, los compañeros que faltan o vuelven y los que le faltan al rival, el campo y el descanso.
 // Cuánto cuenta cada cosa en cada mercado se mide con las temporadas anteriores y esta, siempre con lo que se sabía antes de cada partido, y se vuelve a medir cada día con los de la noche anterior. Lógica pura.
-import { ausente as yaFaltaba, seguirPlantillas } from './bajas.mjs';
+import { RACHA, ausente as yaFaltaba, seguirPlantillas } from './bajas.mjs';
 import { escalas } from './cruces.mjs';
 import { dia, resolverPlana } from './rival.mjs';
 
@@ -37,8 +37,8 @@ function seguirGente(c, papeles, normales, K) {
     cedePuesto(e, puesto, mercado) { const v = cede.get(`${e}|${puesto}`)?.[mercado]; if (!v || !(v[1] > 0)) return 0; const n = (c.equipo.puesto * v[1]) / v[2]; return (v[0] + n) / (v[1] + n) - 1; },
     // Lo que pierde o recupera un equipo en cada cuenta: entero y por puestos. fuera: Set de los que no juegan; null: no se sabe.
     faltan(e, fuera) { const todo = new Float64Array(C); const puestos = {}; if (fuera) for (const j of plantillas.plantilla(e)) { const d = (fuera.has(j.id) ? 0 : j.sano) - j.parte; if (Math.abs(d) < 1e-6) continue; const p = jugadores.get(`${c.principal}|${j.id}`)?.puesto; const v = (puestos[p] ??= new Float64Array(C)); for (let i = 0; i < C; i++) { todo[i] += d * j.nivel[i]; v[i] += d * j.nivel[i]; } } return { todo, puestos }; },
-    // Los que se echaron de menos en un partido ya jugado: los habituales que no salieron.
-    ausentes: (e, jugaron) => new Set(plantillas.plantilla(e).filter((j) => j.sano >= habitual && !jugaron.has(j.id)).map((j) => j.id)),
+    // Los que no jugaron en un partido ya terminado, contados como en uno que viene (faltanHoy, bajas.mjs): los habituales que no salieron y los que ya llevaban varios partidos sin salir.
+    ausentes: (e, jugaron) => new Set(plantillas.plantilla(e).filter((j) => (j.sano >= habitual || j.faltas >= RACHA) && !jugaron.has(j.id)).map((j) => j.id)),
     // Suma un partido. gente: [[filas del local], [del visitante]]: { id, papel, puesto, c }; z: los indicadores de los dos equipos en la misma escala, o null; medias: Map 'papel|id' → { mercado: lo que hace a la larga }, de antes del partido.
     sumar(j, gente, z, medias) {
       if (z) { const [h, a] = j.equipos; const n = j.equipos.map(nivel); [[h, a, 0], [a, h, 1]].forEach(([e, o, k]) => { const [x, y] = [eq(e), eq(o)]; for (let i = 0; i < K; i++) { x.a[i] = x.a[i] * ve + z[k][i] - n[1 - k].d[i]; y.d[i] = y.d[i] * ve + z[k][i] - n[k].a[i]; } }); for (const e of j.equipos) eq(e).w = eq(e).w * ve + 1; }

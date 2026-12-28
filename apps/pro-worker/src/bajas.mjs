@@ -3,7 +3,7 @@
 // Cuánto cuenta después cada cosa en el marcador lo miden las temporadas anteriores (cruces.mjs y futbol-rival.mjs).
 import { buscarJugador } from './espn-deportes.mjs';
 
-const RACHA = 3; // faltar estos partidos seguidos es una baja; faltar menos, descanso o turno
+export const RACHA = 3; // faltar estos partidos seguidos es una baja; faltar menos, descanso o turno
 const suma = (v) => v.reduce((a, b) => a + b, 0); const red = (x) => Math.round(x * 1e4) / 1e4;
 
 // columnas: cuántas cosas se miden. vida: partidos del equipo en los que uno pasa a contar la mitad. freno: partidos que hacen falta para fiarse del nivel de un jugador. ventana: cuántos partidos del equipo se miran.
