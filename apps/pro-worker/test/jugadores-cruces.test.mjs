@@ -39,7 +39,7 @@ test('jugadores: los de una fuente con otros números se buscan por el nombre, y
 });
 test('jugadores: las cuentas, los indicadores y los mercados de cada deporte existen', () => {
   for (const [d, c] of Object.entries(JUGADORES)) { const hay = new Set(c.cuentas); assert.equal(hay.size, c.cuentas.length, d); for (const p of Object.values(c.papeles)) { for (const [k, l] of Object.entries(p.indicadores)) for (const x of l) assert.ok(hay.has(x), `${d} ${k} ${x}`); for (const [m, y] of Object.entries(p.mercados)) { assert.ok(DEPORTES_ESPN[d].mercados[m], `${d} ${m}`); assert.equal(Boolean(y.si), Boolean(DEPORTES_ESPN[d].mercados[m].fijo), `${d} ${m}`); for (const [x] of y.de) assert.ok(hay.has(x), `${d} ${m} ${x}`); if (y.uso) assert.ok(hay.has(y.uso)); } }
-    const con = Object.values(c.papeles).flatMap((p) => Object.keys(p.mercados)); assert.deepEqual(Object.keys(DEPORTES_ESPN[d].mercados).filter((m) => !con.includes(m)), [], d); }
+    const con = Object.values(c.papeles).flatMap((p) => Object.keys(p.mercados)); assert.deepEqual(Object.keys(DEPORTES_ESPN[d].mercados).filter((m) => !con.includes(m) && !(d === 'ncaabe' && DEPORTES_ESPN[d].mercados[m].uso === 'abre')), [], d); } // en el universitario nadie anuncia quién abre: no hay líneas de lanzador
   assert.ok(Object.keys(INDICADORES_NHL.jugador).length >= 35 && Object.keys(INDICADORES_NHL.portero).length >= 14); assert.ok(Object.keys(INDICADORES_AMERICANO).length >= 60 && CUENTAS_AMERICANO.length >= 60);
 });
 test('hockey: cada jugada va a quien la hace', () => {

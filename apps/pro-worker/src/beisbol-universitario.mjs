@@ -3,13 +3,14 @@
 import { q } from './db.mjs';
 import { cambioHoy, conFaltas, faltanHoy, guardable, seguirPlantillas } from './bajas.mjs';
 import { seguirEstadios } from './beisbol-abiertos.mjs';
+import { filasActa } from './beisbol-jugadores.mjs';
 import { columnas, descargar, publicado } from './nba-abiertos.mjs';
 
 const DEPORTE = 'ncaabe'; const DIA = 864e5; const PRIMERA = 2024; // la primera temporada con las estadísticas de los jugadores
 const suma = (v) => v.reduce((a, b) => a + b, 0); const red = (x) => Math.round(x * 1e4) / 1e4; const num = (v) => Number(v ?? 0);
 const ENTRADAS = (t) => `ncaa_baseball_linescore/ncaa_baseball_linescore_${t}.parquet`; const JUGADORES = (t) => `ncaa_baseball_player_stats/ncaa_baseball_player_stats_${t}.parquet`; const PLANTILLAS = (t) => `ncaa_baseball_rosters/ncaa_baseball_rosters_${t}.parquet`; const EQUIPOS = 'ncaa_baseball_crosswalk/ncaa_baseball_espn_team_crosswalk.parquet';
-const BATEO = ['ab', 'r', 'h', '2b', '3b', 'hr', 'rbi', 'bb', 'hbp', 'k', 'sf', 'sh', 'sb', 'cs']; const LANZA = ['ip', 'er', 'so', 'hr_a'];
-const COL = { entradas: ['contest_id', 'team', 'home_away', 'inning', 'runs', 'runs_total', 'errors', 'game_date', 'espn_game_id', 'venue'], jugadores: ['contest_id', 'team_id', 'number', 'name', 'position', 'category', ...BATEO, ...LANZA], plantillas: ['team_id', 'player_id', 'player_name'], equipos: ['season', 'ncaa_team', 'ncaa_season_team_id', 'espn_team_id'] };
+const BATEO = ['ab', 'r', 'h', '2b', '3b', 'hr', 'rbi', 'bb', 'hbp', 'k', 'sf', 'sh', 'sb', 'cs', 'ibb', 'opp_dp', 'picked']; const LANZA = ['ip', 'er', 'so', 'hr_a', 'wp', 'bk', 'pickoffs', 'bf']; const DEFENSA = ['po', 'a', 'tc', 'e', 'pb', 'sba', 'csb', 'idp', 'tp'];
+const COL = { entradas: ['contest_id', 'team', 'home_away', 'inning', 'runs', 'runs_total', 'errors', 'game_date', 'espn_game_id', 'venue'], jugadores: ['contest_id', 'team_id', 'number', 'name', 'position', 'category', ...BATEO, ...LANZA, ...DEFENSA], plantillas: ['team_id', 'player_id', 'player_name'], equipos: ['season', 'ncaa_team', 'ncaa_season_team_id', 'espn_team_id'] };
 
 // Los que ESPN no tiene (rivales de otras divisiones) llevan un número sacado de su nombre, siempre el mismo.
 export const idSuelto = (nombre) => { let h = 2166136261; for (const c of nombre) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0; return 1e9 + (h % 1e9); };
@@ -21,19 +22,21 @@ export function instante(fecha) {
 }
 const outs = (ip) => { const [a, b] = String(ip ?? '0').split('.'); return num(a) * 3 + num(b); }; // "5.1": cinco entradas y un out
 
-// Los ficheros de una temporada → [{ id, espn, inicio, estadio, nombres, equipos, equipoNcaa, final, errores, entradas: [[…], […]], bateo: [totales, totales], bateadores: [[…], […]], lanzadores: [[…], […]] }], [local, visitante], en orden. Función pura.
+// Los ficheros de una temporada → [{ id, espn, inicio, estadio, nombres, equipos, equipoNcaa, final, errores, entradas: [[…], […]], bateo: [totales, totales], lanza: [totales, totales], defensa: [totales, totales], bateadores: [[…], […]], lanzadores: [[…], […]] }], [local, visitante], en orden. Función pura.
 export function partidosUniversitarios(t, { entradas: l, jugadores: p, equipos: e }) {
   const conocidos = new Map(); for (let i = 0; i < e.n; i++) if (e.season[i] === t) conocidos.set(e.ncaa_team[i], { espn: num(e.espn_team_id[i]) || null, ncaa: e.ncaa_season_team_id[i] });
   const m = new Map();
   for (let i = 0; i < l.n; i++) {
-    const id = l.contest_id[i]; const g = m.get(id) ?? m.set(id, { id, espn: num(l.espn_game_id[i]) || null, inicio: instante(l.game_date[i]), estadio: l.venue[i], nombres: [null, null], final: [0, 0], errores: [0, 0], entradas: [[], []], bateo: [null, null], bateadores: [[], []], lanzadores: [[], []] }).get(id);
+    const id = l.contest_id[i]; const g = m.get(id) ?? m.set(id, { id, espn: num(l.espn_game_id[i]) || null, inicio: instante(l.game_date[i]), estadio: l.venue[i], nombres: [null, null], final: [0, 0], errores: [0, 0], entradas: [[], []], bateo: [null, null], lanza: [null, null], defensa: [null, null], bateadores: [[], []], lanzadores: [[], []] }).get(id);
     const k = l.home_away[i] === 'home' ? 0 : 1; g.nombres[k] = l.team[i]; g.final[k] = num(l.runs_total[i]); g.errores[k] = num(l.errors[i]); if (l.runs[i] !== null) g.entradas[k][l.inning[i] - 1] = num(l.runs[i]);
   }
+  const lee = (l, i) => Object.fromEntries(l.map((c) => [c, num(p[c]?.[i])])); const lanza = (i) => ({ outs: outs(p.ip[i]), hits: num(p.h[i]), carreras: num(p.er[i]), bases: num(p.bb[i]), ponches: num(p.so[i]), jonrones: num(p.hr_a[i]) });
   const lados = new Map(); // cada acta numera a sus dos equipos: la fila sin dorsal que se llama como el equipo es la de los totales
-  for (let i = 0; i < p.n; i++) if (p.category[i] === 'batting' && p.number[i] === null) { const g = m.get(p.contest_id[i]); const k = g ? g.nombres.indexOf(p.name[i]) : -1; if (k >= 0) { lados.set(`${p.contest_id[i]}|${p.team_id[i]}`, k); g.bateo[k] = Object.fromEntries(BATEO.map((c) => [c, num(p[c][i])])); } }
+  for (let i = 0; i < p.n; i++) if (p.category[i] === 'batting' && p.number[i] === null) { const g = m.get(p.contest_id[i]); const k = g ? g.nombres.indexOf(p.name[i]) : -1; if (k >= 0) { lados.set(`${p.contest_id[i]}|${p.team_id[i]}`, k); g.bateo[k] = lee(BATEO, i); } }
+  const deDefensa = new Map(); for (let i = 0; i < p.n; i++) if (p.category[i] === 'fielding') deDefensa.set(`${p.contest_id[i]}|${p.team_id[i]}|${p.number[i]}|${p.name[i]}`, i); const nada = lee(DEFENSA, -1);
   for (let i = 0; i < p.n; i++) {
-    const k = lados.get(`${p.contest_id[i]}|${p.team_id[i]}`); if (k === undefined || p.category[i] === 'fielding') continue; const g = m.get(p.contest_id[i]); if (p.number[i] === null && p.name[i] === g.nombres[k]) continue;
-    if (p.category[i] === 'batting') { if (p.ab[i] !== null) g.bateadores[k].push({ nombre: p.name[i], posicion: p.position[i], ...Object.fromEntries(BATEO.map((c) => [c, num(p[c][i])])) }); } else g.lanzadores[k].push({ nombre: p.name[i], outs: outs(p.ip[i]), hits: num(p.h[i]), carreras: num(p.er[i]), bases: num(p.bb[i]), ponches: num(p.so[i]), jonrones: num(p.hr_a[i]) });
+    const k = lados.get(`${p.contest_id[i]}|${p.team_id[i]}`); if (k === undefined || p.category[i] === 'fielding') continue; const g = m.get(p.contest_id[i]); const d = p.category[i] === 'batting' ? deDefensa.get(`${p.contest_id[i]}|${p.team_id[i]}|${p.number[i]}|${p.name[i]}`) : undefined; if (p.number[i] === null && p.name[i] === g.nombres[k]) { if (p.category[i] === 'pitching') g.lanza[k] = { ...lanza(i), ...lee(['wp', 'bk', 'pickoffs', 'bf'], i) }; else if (d !== undefined) g.defensa[k] = lee(DEFENSA, d); continue; }
+    if (p.category[i] === 'batting') { if (p.ab[i] !== null) g.bateadores[k].push({ nombre: p.name[i], posicion: p.position[i], ...lee(BATEO, i), ...(d === undefined ? nada : lee(DEFENSA, d)) }); } else g.lanzadores[k].push({ nombre: p.name[i], ...lanza(i) });
   }
   const r = [...m.values()].filter((g) => g.nombres.every(Boolean) && g.final[0] !== g.final[1]); for (const g of r) { g.equipos = g.nombres.map((n) => conocidos.get(n)?.espn ?? idSuelto(n)); g.equipoNcaa = g.nombres.map((n) => conocidos.get(n)?.ncaa ?? null); }
   return neutrales(r.sort((a, b) => a.inicio - b.inicio || a.id - b.id));
@@ -45,15 +48,19 @@ function neutrales(l) {
 }
 
 // ───────── los indicadores de cada equipo en cada partido ─────────
-const entre = (a, b) => (b > 0 ? a / b : null); const extrabase = (c) => c['2b'] + c['3b'] + c.hr; const bases = (c) => c.h + c['2b'] + 2 * c['3b'] + 3 * c.hr; const turnos = (c) => c.ab + c.bb + c.hbp + c.sf + c.sh; const embasados = (c) => c.h + c.bb + c.hbp;
-// c: lo que hizo al batear; r: sus carreras; e: los errores del rival. Los del rival son los que concede.
-const INDICADORES = {
-  carreras: (c, r) => r, hits: (c) => c.h, dobles: (c) => c['2b'], triples: (c) => c['3b'], jonrones: (c) => c.hr, extrabase, bases, boletos: (c) => c.bb, golpeados: (c) => c.hbp, ponches: (c) => c.k, turnos, robos: (c) => c.sb, sacrificios: (c) => c.sf + c.sh, errores: (c, r, e) => e,
-  media: (c) => entre(c.h, c.ab), embasado: (c) => entre(embasados(c), turnos(c)), slugging: (c) => entre(bases(c), c.ab), poder: (c) => entre(bases(c) - c.h, c.ab), babip: (c) => entre(c.h - c.hr, c.ab - c.k - c.hr + c.sf), ponches_turno: (c) => entre(c.k, turnos(c)), boletos_turno: (c) => entre(c.bb, turnos(c)), jonrones_turno: (c) => entre(c.hr, turnos(c)), extrabase_turno: (c) => entre(extrabase(c), turnos(c)), carreras_embasado: (c, r) => entre(r, embasados(c)), robos_embasado: (c) => entre(c.sb, embasados(c)),
+const entre = (a, b) => (b > 0 ? a / b : null); const extrabase = (c) => c['2b'] + c['3b'] + c.hr; const bases = (c) => c.h + c['2b'] + 2 * c['3b'] + 3 * c.hr; const turnos = (c) => c.ab + c.bb + c.hbp + c.sf + c.sh; const embasados = (c) => c.h + c.bb + c.hbp; const embasado = (c) => entre(embasados(c), turnos(c) - c.sh); const slugging = (c) => entre(bases(c), c.ab);
+// c: lo que hizo al batear; r: sus carreras; e: los errores del rival; l: lo que hicieron los lanzadores del rival. Los del rival son los que concede.
+const ATAQUE = {
+  carreras: (c, r) => r, hits: (c) => c.h, sencillos: (c) => c.h - extrabase(c), dobles: (c) => c['2b'], triples: (c) => c['3b'], jonrones: (c) => c.hr, extrabase, bases, impulsadas: (c) => c.rbi, boletos: (c) => c.bb, intencionados: (c) => c.ibb, golpeados: (c) => c.hbp, ponches: (c) => c.k, turnos, oficiales: (c) => c.ab, robos: (c) => c.sb, cazados: (c) => c.cs, sorprendidos: (c) => c.picked, sacrificios: (c) => c.sf, toques: (c) => c.sh, dobles_matanzas: (c) => c.opp_dp, errores: (c, r, e) => e,
+  media: (c) => entre(c.h, c.ab), embasado, slugging, ops: (c) => embasado(c) + slugging(c), poder: (c) => entre(bases(c) - c.h, c.ab), babip: (c) => entre(c.h - c.hr, c.ab - c.k - c.hr + c.sf), ponches_turno: (c) => entre(c.k, turnos(c)), boletos_turno: (c) => entre(c.bb, turnos(c)), jonrones_turno: (c) => entre(c.hr, turnos(c)), jonrones_oficial: (c) => entre(c.hr, c.ab), ponches_boleto: (c) => entre(c.k, c.bb), extrabase_turno: (c) => entre(extrabase(c), turnos(c)), carreras_embasado: (c, r) => entre(r, embasados(c)), robos_embasado: (c) => entre(c.sb, embasados(c)), robos_acierto: (c) => entre(c.sb, c.sb + c.cs),
+  en_base: (c, r, e, l) => l && Math.max(0, turnos(c) - r - l.outs), limpias: (c, r, e, l) => l?.carreras, descontrolados: (c, r, e, l) => l?.wp, balks: (c, r, e, l) => l?.bk, carreras_entrada: (c, r, e, l) => entre(r, l?.outs), limpias_entrada: (c, r, e, l) => entre(l?.carreras, l?.outs), embasados_entrada: (c, r, e, l) => entre(c.h + c.bb, l?.outs), hits_entrada: (c, r, e, l) => entre(c.h, l?.outs), ponches_entrada: (c, r, e, l) => entre(c.k, l?.outs), boletos_entrada: (c, r, e, l) => entre(c.bb, l?.outs), jonrones_entrada: (c, r, e, l) => entre(c.hr, l?.outs),
 };
-export const NOMBRES_UNIVERSITARIO = Object.keys(INDICADORES);
-export const indicadoresUniversitarios = (c, carreras, errores) => { const r = {}; for (const [k, f] of Object.entries(INDICADORES)) { const v = f(c, carreras, errores); if (Number.isFinite(v)) r[k] = red(v); } return r; };
-const datosDe = (l) => new Map(l.flatMap((g) => (g.bateo.every(Boolean) ? g.equipos.map((e, k) => [`${g.id}|${e}`, indicadoresUniversitarios(g.bateo[k], g.final[k], g.errores[1 - k])]) : [])));
+// d: su defensa; g: { gana, completo, blanqueo, calidad }, sus lanzadores.
+const PROPIOS = { lances: (d) => d.tc, puestas: (d) => d.po, asistencias: (d) => d.a, fildeo: (d) => entre(d.tc - d.e, d.tc), rango: (d) => entre(d.po + d.a, d.po), jugadas_dobles: (d) => d.idp, jugadas_triples: (d) => d.tp, pasados: (d) => d.pb, gana: (d, g) => g.gana, completo: (d, g) => g.completo, blanqueo: (d, g) => g.blanqueo, calidad: (d, g) => g.calidad };
+export const NOMBRES_UNIVERSITARIO = [...Object.keys(ATAQUE), ...Object.keys(PROPIOS)];
+export const indicadoresUniversitarios = (c, carreras, errores, { lanza = null, defensa = null, propio = {} } = {}) => { const r = {}; const poner = (k, v) => { if (Number.isFinite(v)) r[k] = red(v); }; for (const [k, f] of Object.entries(ATAQUE)) poner(k, f(c, carreras, errores, lanza)); if (defensa) for (const [k, f] of Object.entries(PROPIOS)) poner(k, f(defensa, propio)); return r; };
+const propioDe = (g, k) => { const [abre, ...resto] = g.lanzadores[k]; return { gana: g.final[k] > g.final[1 - k] ? 1 : 0, completo: abre && !resto.length ? 1 : 0, blanqueo: g.final[1 - k] ? 0 : 1, calidad: abre?.outs >= 18 && abre.carreras <= 3 ? 1 : 0 }; };
+const datosDe = (l) => new Map(l.flatMap((g) => (g.bateo.every(Boolean) ? g.equipos.map((e, k) => [`${g.id}|${e}`, indicadoresUniversitarios(g.bateo[k], g.final[k], g.errores[1 - k], { lanza: g.lanza[1 - k], defensa: g.defensa[k], propio: propioDe(g, k) })]) : [])));
 
 // ───────── lo que cambia ese día ─────────
 // El estadio y el día de la semana: los buenos lanzadores abren los fines de semana y, entre semana, hay más carreras. El abridor no se anuncia; medido con el de verdad, tampoco mejora el pronóstico.
@@ -73,21 +80,31 @@ async function leer(t, equipos) {
   const [entradas, jugadores] = await Promise.all([ENTRADAS(t), JUGADORES(t)].map(descargar)); if (!entradas || !jugadores) return null;
   return partidosUniversitarios(t, { entradas: await columnas(entradas, COL.entradas), jugadores: await columnas(jugadores, COL.jugadores), equipos });
 }
+// Un número para cada jugador, el mismo todas las temporadas: por su nombre si en ninguna lo comparte con otro, aunque haya cambiado de universidad; si no, por su nombre y su equipo. de(temporada, nombre, equipo) → número de momento; cerrar() → { nombres: Map número → nombre, numero(de momento) → el definitivo }, cuando ya se han visto todos.
+export function numerar() {
+  const vistos = new Map(); const lista = []; const donde = new Map(); const repetidos = new Set();
+  return {
+    de(t, nombre, equipo) { const c = `${nombre}|${equipo}`; let i = vistos.get(c); if (i === undefined) { vistos.set(c, i = lista.length); lista.push([nombre, c]); } const x = donde.get(`${t}|${nombre}`); if (x === undefined) donde.set(`${t}|${nombre}`, equipo); else if (x !== equipo) repetidos.add(nombre); return i; },
+    cerrar() { const ids = new Map(); const nombres = new Map(); const final = lista.map(([nombre, c]) => { const k = repetidos.has(nombre) ? c : nombre; let id = ids.get(k); if (!id) { ids.set(k, id = ids.size + 1); nombres.set(id, nombre); } return id; }); return { nombres, numero: (i) => final[i] }; },
+  };
+}
 export async function temporadasUniversitario(deporte, desde, hasta) {
-  const equipos = await columnas(await descargar(EQUIPOS), COL.equipos); const temporadas = []; const estadios = seguirEstadios({ media: 13, freno: 20 }); const plantillas = seguirPlantillas(PLANTILLA); let ultimo = 0;
-  for (let t = Math.max(desde, PRIMERA); t <= hasta; t++) {
-    const l = await leer(t, equipos); if (!l && t < hasta) throw new Error(`Béisbol universitario ${t}: no está publicada`); const juegos = l ?? []; if (t === hasta && l) { await guardar(t, l); juegos.sort((a, b) => a.inicio - b.inicio || a.id - b.id); } const hoy = new Map();
-    for (const g of juegos) { hoy.set(g.id, conFaltas(rasgosHoy(g.neutral ? 0 : estadios.de(g.equipos[0], g.inicio), g.inicio), g.equipos.map((e) => plantillas.previsto(e, SIN_JUGAR)))); g.equipos.forEach((e, k) => { const l = batearon(g, k); if (l.length) plantillas.sumar(e, l); }); estadios.sumar(g.equipos, g.inicio, suma(g.final), g.neutral); ultimo = g.inicio; }
-    temporadas.push({ t, datos: datosDe(juegos), hoy, juegos: juegos.map((g) => { const nueve = g.entradas.map((x) => Array.from({ length: 9 }, (_, i) => x[i] ?? 0)); return { id: g.id, inicio: g.inicio, equipos: g.equipos, neutral: g.neutral, q: nueve, extra: nueve.map((x, k) => g.final[k] - suma(x)) }; }) });
+  const equipos = await columnas(await descargar(EQUIPOS), COL.equipos); const temporadas = []; const estadios = seguirEstadios({ media: 13, freno: 20 }); const plantillas = seguirPlantillas(PLANTILLA); const numeros = numerar(); let ultimo = 0;
+  for (let t = Math.max(desde, PRIMERA); t <= hasta; t++) { // de una en una: las actas enteras de varias temporadas no caben
+    const l = await leer(t, equipos); if (!l && t < hasta) throw new Error(`Béisbol universitario ${t}: no está publicada`); if (t === hasta && l) { await guardar(t, l); l.sort((a, b) => a.inicio - b.inicio || a.id - b.id); } const juegos = l ?? [];
+    const hoy = new Map(); const del = new Map(); const gente = new Map();
+    for (const g of juegos) { const estadio = g.neutral ? 0 : estadios.de(g.equipos[0], g.inicio); del.set(g.id, [estadio]); hoy.set(g.id, conFaltas(rasgosHoy(estadio, g.inicio), g.equipos.map((e) => plantillas.previsto(e, SIN_JUGAR)))); g.equipos.forEach((e, k) => { const b = batearon(g, k); if (b.length) plantillas.sumar(e, b); gente.set(`${g.id}|${e}`, filasActa(g.bateadores[k], (n) => numeros.de(t, n, e))); }); estadios.sumar(g.equipos, g.inicio, suma(g.final), g.neutral); ultimo = g.inicio; }
+    temporadas.push({ t, datos: datosDe(juegos), hoy, del, gente, juegos: juegos.map((g) => { const nueve = g.entradas.map((x) => Array.from({ length: 9 }, (_, i) => x[i] ?? 0)); return { id: g.id, inicio: g.inicio, equipos: g.equipos, neutral: g.neutral, q: nueve, extra: nueve.map((x, k) => g.final[k] - suma(x)) }; }) });
   }
-  return { temporadas, extra: { estadios: estadios.todos(Math.max(ultimo, Date.now())), plantillas: Object.fromEntries([...new Set(temporadas.at(-1).juegos.concat(temporadas.at(-2)?.juegos ?? []).flatMap((g) => g.equipos))].map((e) => [e, guardable(plantillas.plantilla(e))]).filter(([, l]) => l.length)) } };
+  const { nombres, numero } = numeros.cerrar(); for (const { gente } of temporadas) for (const l of gente.values()) for (const f of l) f.id = numero(f.id);
+  const extra = { estadios: estadios.todos(Math.max(ultimo, Date.now())), plantillas: Object.fromEntries([...new Set(temporadas.at(-1).juegos.concat(temporadas.at(-2)?.juegos ?? []).flatMap((g) => g.equipos))].map((e) => [e, guardable(plantillas.plantilla(e))]).filter(([, l]) => l.length)) }; return { temporadas, extra, nombres, casa: Object.fromEntries(Object.entries(extra.estadios).map(([e, n]) => [e, [n]])) };
 }
 
 // ───────── a la base de datos ─────────
 // A cada partido del fichero, el suyo de ESPN: por su número o, si no lo trae, por el día (uno antes o después), los dos equipos y el resultado. deEspn: los de la base. Pone g.id, g.equipos, g.inicio y g.neutral como están en la base (y todo al revés si allí el local es el otro). Devuelve los que ESPN no tiene. Función pura.
 export function casar(l, deEspn) {
   const porId = new Map(deEspn.map((p) => [p.id, p])); const dia = (i) => Math.floor((i - 10 * 36e5) / DIA); const clave = (d, a, b, x, y) => [d, ...(a < b ? [a, b, x, y] : [b, a, y, x])].join('|'); const porClave = Map.groupBy(deEspn.filter((p) => p.estado === 'final'), (p) => clave(dia(p.inicio), p.local_id, p.visitante_id, p.puntos_local, p.puntos_visitante)); const usados = new Set(); const sueltos = [];
-  const poner = (g, p) => { usados.add(p.id); g.contest = g.id; g.id = p.id; g.inicio = p.inicio; g.neutral = p.neutral; const mismos = g.equipos[0] === p.local_id || g.equipos[1] === p.visitante_id; const alReves = !mismos && (g.equipos[0] === p.visitante_id || g.equipos[1] === p.local_id); if (alReves) for (const c of ['nombres', 'final', 'errores', 'entradas', 'bateo', 'bateadores', 'lanzadores', 'equipoNcaa']) g[c].reverse(); g.equipos = [p.local_id, p.visitante_id]; };
+  const poner = (g, p) => { usados.add(p.id); g.contest = g.id; g.id = p.id; g.inicio = p.inicio; g.neutral = p.neutral; const mismos = g.equipos[0] === p.local_id || g.equipos[1] === p.visitante_id; const alReves = !mismos && (g.equipos[0] === p.visitante_id || g.equipos[1] === p.local_id); if (alReves) for (const c of ['nombres', 'final', 'errores', 'entradas', 'bateo', 'lanza', 'defensa', 'bateadores', 'lanzadores', 'equipoNcaa']) g[c].reverse(); g.equipos = [p.local_id, p.visitante_id]; };
   const resto = []; for (const g of l) { const p = porId.get(g.espn); if (p && !usados.has(p.id)) poner(g, p); else resto.push(g); }
   for (const g of resto) { const p = [0, -1, 1].flatMap((d) => porClave.get(clave(dia(g.inicio) + d, ...g.equipos, ...g.final)) ?? []).find((x) => !usados.has(x.id)); if (p) poner(g, p); else sueltos.push(g); }
   return sueltos;

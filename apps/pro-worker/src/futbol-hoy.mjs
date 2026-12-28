@@ -1,7 +1,5 @@
 // Fútbol, el partido de hoy contra el rival de hoy: lee los partidos, guarda cuánto cuenta cada cosa y cómo está cada equipo, y las bajas de cada partido. El cálculo está en futbol-rival.mjs.
-import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { faltanHoy } from './bajas.mjs';
 import { pool, q } from './db.mjs';
 import { fApi } from './futbol.mjs';
@@ -10,6 +8,7 @@ import { crearRegistro } from './futbol-motor.mjs';
 import { ligasLocales } from './futbol-picks.mjs';
 import { INDICADORES, ajustarJugadores } from './futbol-jugador-hoy.mjs';
 import { ajustarFutbol, arreglarEstadisticas, loDeJugador, pronosticarFutbol } from './futbol-rival.mjs';
+import { medirAparte } from './medir-aparte.mjs';
 
 const CLAVE = 'futbol-rival'; const CLAVE_JUGADORES = 'futbol-jugadores'; const CALCULO = 3; // súbelo al cambiar lo que se cuenta: los pesos guardados dejan de valer y se mide otra vez antes de usarlos
 // Cambia cuando terminan partidos, llegan sus estadísticas o cambia el día.
@@ -42,7 +41,7 @@ const AQUI = fileURLToPath(import.meta.url);
 let midiendo = null; export const medirFutbol = () => (midiendo ??= hacerMedida().finally(() => { midiendo = null; }));
 async function hacerMedida() {
   const ahora = await huella(); if ((await q(`SELECT mercados->>'huella' AS h FROM tendencia_pesos WHERE deporte = $1`, [CLAVE])).rows[0]?.h === ahora) return null;
-  const { stdout } = await promisify(execFile)(process.execPath, ['--max-old-space-size=900', AQUI, ahora], { env: process.env, timeout: 600000, maxBuffer: 1 << 24 }); return JSON.parse(stdout.trim().split('\n').at(-1));
+  return medirAparte(AQUI, [ahora], 600000);
 }
 
 // ───────── las bajas ─────────

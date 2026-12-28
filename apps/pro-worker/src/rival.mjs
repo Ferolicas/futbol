@@ -115,7 +115,7 @@ export function pronosticar(deporte, modelo, { juegos, cajas }, ahora = Date.now
   const op = { minimo: MINIMO_ACTUAL, hasta: dia(ahora) }; const s = { dif: seguir(juegos, deporte, 'dif', modelo.arranque.dif, { ...op, seguido: false }), suma: seguir(juegos, deporte, 'suma', modelo.arranque.suma, op) }; const h = historiales(cajas); const cuantos = new Map(); for (const j of juegos) for (const e of j.equipos) cuantos.set(e, (cuantos.get(e) ?? 0) + 1);
   return ({ local, visitante, inicio, neutral }) => {
     const es = [local, visitante]; if (!es.some((e) => s.dif.primera.has(e))) return null; const de = (q, e) => s[q].fuerza[e] ?? s[q].flojos; const base = { dif: de('dif', local) - de('dif', visitante) + (neutral ? 0 : s.dif.casa), suma: de('suma', local) + de('suma', visitante) + s.suma.media + s.suma.paso };
-    const hs = es.map((e) => h.get(e)); const conTodo = es.every((e, k) => s.dif.primera.has(e) && cuantos.get(e) >= PREVIOS && hs[k]?.inicios.length >= 3); const p = conTodo ? pasa(modelo, { rasgos: hs.map((x) => rasgos(x, x.inicios.length, +new Date(inicio))), base }) : base; const { dif, suma: total } = p;
+    const hs = es.map((e) => h.get(e)); const conTodo = modelo.medias.length === R /* medido con los indicadores de ahora */ && es.every((e, k) => s.dif.primera.has(e) && cuantos.get(e) >= PREVIOS && hs[k]?.inicios.length >= 3); const p = conTodo ? pasa(modelo, { rasgos: hs.map((x) => rasgos(x, x.inicios.length, +new Date(inicio))), base }) : base; const { dif, suma: total } = p;
     return Object.fromEntries(Object.entries(modelo.partes).map(([a, x]) => [a, enParte(x, dif, total)]));
   };
 }

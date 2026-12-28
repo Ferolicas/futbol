@@ -1,7 +1,5 @@
 // Una vez al día, cuando se publican: descarga lo que hizo cada equipo y cada jugador en cada partido, guarda lo de los equipos de esta temporada y mide con ella y las anteriores cuánto cuenta cada cosa en el partido de hoy, para los equipos (cruces.mjs) y para los jugadores (jugadores-cruces.mjs). Fútbol americano, béisbol y hockey. Se ejecuta en un proceso aparte (medirRival) para no parar los partidos en vivo.
-import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { NOMBRES_AMERICANO, publicadoAmericano, temporadasAmericano } from './americano-abiertos.mjs';
 import { NOMBRES_MLB, publicadoMlb, temporadasMlb } from './beisbol-abiertos.mjs';
 import { NOMBRES_UNIVERSITARIO, publicadoUniversitario, temporadasUniversitario } from './beisbol-universitario.mjs';
@@ -11,6 +9,7 @@ import { guardarCajas } from './equipos.mjs';
 import { ajustarGente } from './jugadores-cruces.mjs';
 import { JUGADORES } from './jugadores-datos.mjs';
 import { NOMBRES_NCAAH, NOMBRES_NHL, publicadoNcaah, publicadoNhl, temporadasNcaah, temporadasNhl } from './hockey-abiertos.mjs';
+import { medirAparte } from './medir-aparte.mjs';
 
 const ANTERIORES = 6; // la más antigua solo sirve de punto de partida
 // anteriores: cuántas temporadas, si no son las de siempre. desdeElPrimero: se mide también con la temporada a punto de empezar, para tenerlo desde el primer partido (en las demás, cuando ya hay partidos terminados). neutral: la fuente dice si se juega en campo neutral.
@@ -38,7 +37,7 @@ const guardar = (deporte, casos, mercados) => q('INSERT INTO tendencia_pesos (de
 const suyos = (m, nombres) => Object.fromEntries([...new Set([...Object.keys(m.jugadores), ...Object.values(m.delante).flatMap(Object.keys), ...Object.values(m.plantillas).flatMap((l) => l.map((j) => String(j.id)))])].filter((id) => nombres.has(Number(id))).map((id) => [id, nombres.get(Number(id))]));
 
 const AQUI = fileURLToPath(import.meta.url);
-export async function medirRival(deporte) { const { stdout } = await promisify(execFile)(process.execPath, ['--max-old-space-size=900', AQUI, deporte], { env: process.env, timeout: 600000, maxBuffer: 1 << 24 }); return JSON.parse(stdout.trim().split('\n').at(-1)); }
+export const medirRival = (deporte) => medirAparte(AQUI, [deporte], 1200000);
 if (process.argv[1] === AQUI) {
   try { console.log(JSON.stringify(await medir(process.argv[2]))); await pool.end(); } catch (e) { console.error(e.message); process.exit(1); }
 }

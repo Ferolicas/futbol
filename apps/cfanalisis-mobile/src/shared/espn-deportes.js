@@ -146,6 +146,11 @@ export function buscarJugador(nombre, plantilla) {
   const x = plantilla.filter((j) => { const [m, ...b] = sinSufijo(j.nombre).split(' '); return m.length >= 3 && b.join(' ') === ape.join(' ') && (m.startsWith(n) || n.startsWith(m)); });
   return x.length === 1 ? x[0] : null;
 }
+// Lo mismo entre miles, sin repasarlos todos cada vez: solo los que comparten el apellido o se escriben igual sin espacios. Devuelve (nombre) → el suyo o null.
+export function buscadorJugadores(lista) {
+  const por = new Map(); const claves = (n) => { const x = sinSufijo(n); return new Set([`a${x.split(' ').at(-1)}`, `j${x.replaceAll(' ', '')}`]); }; for (const j of lista) for (const c of claves(j.nombre)) (por.get(c) ?? por.set(c, []).get(c)).push(j);
+  return (nombre) => buscarJugador(nombre, [...new Set([...claves(nombre)].flatMap((c) => por.get(c) ?? []))]);
+}
 
 // Cuotas de Bet365 → las mismas filas. "James Cook - Over 1.5" → 2 o más; los mercados con `fijo` traen solo el nombre; en `escalones`, "Jared Goff - 2" → 2 o más.
 export function filasCuotasBet365(deporte, bets, plantilla) {

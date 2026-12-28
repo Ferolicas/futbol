@@ -2,7 +2,8 @@
 // previsto: antes del partido no se publica quién falta, y se cuenta con que no juega el fijo que lleva esos partidos sin jugar.
 import { CUENTAS_AMERICANO, INDICADORES_AMERICANO } from './americano-jugadores.mjs';
 import { faltanHoy } from './bajas.mjs';
-import { buscarJugador } from './espn-deportes.mjs';
+import { CUENTAS_ACTA, CUENTAS_BEISBOL, INDICADORES_ACTA, INDICADORES_BEISBOL } from './beisbol-jugadores.mjs';
+import { buscadorJugadores, buscarJugador } from './espn-deportes.mjs';
 import { CUENTAS_NHL, INDICADORES_NHL } from './hockey-jugadores.mjs';
 import { esperarGente } from './jugadores-cruces.mjs';
 
@@ -21,14 +22,26 @@ const NHL = {
     portero: { indicadores: INDICADORES_NHL.portero, mercados: { paradas: uno('paradas', { minimo: 5 }) } },
   },
 };
-export const JUGADORES = { nfl: AMERICANO, ncaaf: { ...AMERICANO, previsto: 1 }, nhl: NHL };
+const suma = (...l) => ({ de: l.map((k) => [k]) }); // sin mínimo propio: los llevan todos los que juegan lo bastante (`desde`)
+const BATEADOR = {
+  hits: suma('hits'), sencillos: suma('single'), dobles: suma('double'), triples: suma('triple'), jonrones: suma('home_run'), extrabase: suma('extrabase'), totales: suma('bases'), carreras: suma('carreras'), impulsadas: suma('impulsadas'), robos: suma('robos'), bases: suma('boletos'), ponches: suma('ponches'),
+  hci: suma('hits', 'carreras', 'impulsadas'), hcr: suma('hits', 'carreras', 'robos'), ci: suma('carreras', 'impulsadas'), hr: suma('hits', 'robos'), hbr: suma('hits', 'boletos', 'robos'),
+};
+const BEISBOL = { principal: 'bateador', larga: 100, corta: 12, freno: 40, arrastre: 0.5, castigo: { propio: 30000, partido: 200000 }, equipo: { vida: 50, freno: 10, puesto: 20 }, plantilla: { vida: 20, freno: 10, ventana: 50 } };
+const MLB = { ...BEISBOL, cuentas: CUENTAS_BEISBOL, temporadas: 4, papeles: {
+  bateador: { indicadores: INDICADORES_BEISBOL.bateador, contra: 'lanzador', desde: ['turnos', 2.5], mercados: BATEADOR },
+  lanzador: { indicadores: INDICADORES_BEISBOL.lanzador, desde: ['outs', 9], mercados: { outs: suma('outs'), p_ponches: suma('ponches'), p_hits: suma('hits'), p_bases: suma('boletos'), p_carreras: suma('limpias'), ganador: { ...suma('gana'), si: true } } },
+} };
+// El universitario, con las actas. Los abridores no se anuncian: ni hay líneas suyas ni se sabe a quién se enfrenta el bateador.
+const UNIVERSITARIO = { ...BEISBOL, cuentas: CUENTAS_ACTA, temporadas: 3, previsto: 8, larga: 40, corta: 8, freno: 15, equipo: { vida: 25, freno: 8, puesto: 15 }, papeles: { bateador: { indicadores: INDICADORES_ACTA, desde: ['turnos', 2.5], mercados: BATEADOR } } };
+export const JUGADORES = { nfl: AMERICANO, ncaaf: { ...AMERICANO, previsto: 1 }, nhl: NHL, mlb: MLB, ncaabe: UNIVERSITARIO };
 
 // ───────── los jugadores de los partidos que vienen ─────────
 // guardado: el modelo de ajustarGente() con, si la fuente numera a los jugadores a su manera, `nombres` ({ id: nombre }), y `casa`, lo del día en el campo de cada equipo ({ equipo: [n] }: el techo, el estadio).
 // Devuelve ({ equipos: [local, visitante], inicio, neutral, abridores, bajas }) → ({ id, nombre, equipo }) → { mercado: lo que se espera de él hoy }, o null si no se sabe nada de él. Los jugadores y los abridores ([{ id, nombre } o null, …]: el portero o el lanzador anunciado) llevan los números de ESPN; bajas: { fuera, vuelven } (bajasDe, equipos-picks.mjs).
 export function hoyJugadores(deporte, guardado) {
   const c = JUGADORES[deporte]; const esperar = esperarGente(c, guardado); const { nombres, casa } = guardado; const D = Object.values(casa ?? {})[0]?.length ?? 0; const contra = Object.values(c.papeles).map((p) => p.contra).find(Boolean); const equipoDe = new Map(Object.entries(guardado.jugadores).map(([id, x]) => [Number(id), Object.values(x)[0].equipo]));
-  const lista = nombres && Object.entries(nombres).map(([id, nombre]) => ({ id: Number(id), nombre, equipo: equipoDe.get(Number(id)) })); const porEquipo = lista && Map.groupBy(lista, (x) => x.equipo); const idDe = (j) => (lista ? (buscarJugador(j.nombre, porEquipo.get(j.equipo) ?? []) ?? buscarJugador(j.nombre, lista))?.id : j.id);
+  const lista = nombres && Object.entries(nombres).map(([id, nombre]) => ({ id: Number(id), nombre, equipo: equipoDe.get(Number(id)) })); const porEquipo = lista && Map.groupBy(lista, (x) => x.equipo); const entreTodos = lista && buscadorJugadores(lista); const idDe = (j) => (lista ? (buscarJugador(j.nombre, porEquipo.get(j.equipo) ?? []) ?? entreTodos(j.nombre))?.id : j.id);
   return ({ equipos, inicio, neutral, abridores, bajas }) => {
     const cuando = new Date(inicio).getTime(); const plantillas = equipos.map((e) => (guardado.plantillas[e] ?? []).map((x) => (nombres ? { ...x, nombre: nombres[x.id] ?? '' } : x))); const faltan = equipos.map((e, k) => faltanHoy(plantillas[k], e, bajas, c.previsto ?? null)); const lados = [[faltan[0], faltan[1]], [faltan[1], faltan[0]]];
     const sale = equipos.map((e, k) => (contra && abridores?.[k] ? idDe({ ...abridores[k], equipo: e }) : undefined)); const del = neutral ? new Array(D).fill(0) : casa?.[equipos[0]] ?? new Array(D).fill(0);

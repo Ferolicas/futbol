@@ -8,7 +8,7 @@ import { dia, enParte, resolverPlana, seguir } from './rival.mjs';
 const suma = (v) => v.reduce((a, b) => a + b, 0); const QUE = ['dif', 'suma'];
 // arrastre, freno y vida: como en rival.mjs, pero de los indicadores. castigo: lo que se frena el peso de cada indicador; castigoHoy: el de cada cosa que cambia ese día (sin él, casi nada). minimo y minimoActual: partidos para tener fuerza propia en una temporada terminada y en la que se juega.
 // propias: cada parte del partido se mide por su cuenta, porque no la deciden los mismos (en béisbol, las primeras entradas son del lanzador que abre). Elegidos con las temporadas 2022 a 2026, siempre pronosticando cada una solo con las anteriores.
-export const CALCULO = 3; // súbelo al cambiar lo que se cuenta: los pesos guardados dejan de valer y se mide todo otra vez al arrancar
+export const CALCULO = 4; // súbelo al cambiar lo que se cuenta: los pesos guardados dejan de valer y se mide todo otra vez al arrancar
 export const CRUCES = {
   nfl: { minimo: 3, minimoActual: 1, dif: { arrastre: 0.5, freno: 8, vida: 90, castigo: 6000, castigoHoy: [1, 1, 1000, 1000] }, suma: { arrastre: 0.85, freno: 4, vida: 90, castigo: 8000, castigoHoy: [1, 1, 5000, 5000] } }, // hoy: el quarterback, el descanso (en el total, el techo) y lo que falta en ataque y en defensa
   ncaaf: { minimo: 5, minimoActual: 3, dif: { arrastre: 0.85, freno: 3, vida: 0, castigo: 6000, castigoHoy: 300 }, suma: { arrastre: 0.5, freno: 4.5, vida: 90, castigo: 12000, castigoHoy: 300 } }, // hoy: lo que falta en ataque y en defensa

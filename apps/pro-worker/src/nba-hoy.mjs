@@ -36,9 +36,12 @@ export function seguirEstadisticas({ juegos, cajas }, base, vida, { seguido = tr
   if (hasta !== null && ayer !== null && hasta > ayer) olvida(hasta - ayer); resuelve(); const centro = [0, 1].map((k) => X.map((x) => (ids.length ? media(ids.map((_, i) => x[k * N + i])) : 0)));
   return { antes, de: espera, fin: { equipos: Object.fromEntries(ids.map((e, i) => [e, [0, 1].map((k) => X.map((x, s) => x[k * N + i] - centro[k][s]))])), otros: [0, 1].map((k) => X.map((x, s) => x[k * N + OTRO] - centro[k][s])), media: X.map((x, s) => x[MEDIA] + centro[0][s] + centro[1][s]), casa: X.map((x) => x[CASA]) } };
 }
-const de = (n) => CAJA.indexOf(n); const [PTS, FGM, FGA, TPM, TPA, FTM, FTA, OREB, DREB, AST, TOV] = ['pts', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'oreb', 'dreb', 'ast', 'tov'].map(de);
+const de = (n) => CAJA.indexOf(n); const [PTS, FGM, FGA, TPM, TPA, FTM, FTA, OREB, DREB, AST, STL, BLK, TOV] = ['pts', 'fgm', 'fga', 'tpm', 'tpa', 'ftm', 'fta', 'oreb', 'dreb', 'ast', 'stl', 'blk', 'tov'].map(de);
 // FG%, 3FG%, FT%, tiro de 2, tiro efectivo, pérdidas y rebote de ataque por jugada, libres y triples por tiro, ritmo, puntos por posesión, canastas asistidas y rebotes. x: lo que se espera del equipo; y: del otro.
 const porcentajes = (x, y) => { const pos = x[FGA] + 0.44 * x[FTA] + x[TOV] - x[OREB]; return [x[FGM] / x[FGA], x[TPM] / x[TPA], x[FTM] / x[FTA], (x[FGM] - x[TPM]) / (x[FGA] - x[TPA]), (x[FGM] + 0.5 * x[TPM]) / x[FGA], x[TOV] / pos, x[OREB] / (x[OREB] + y[DREB]), x[FTA] / x[FGA], x[TPA] / x[FGA], pos, x[PTS] / pos, x[AST] / x[FGM], x[OREB] + x[DREB]]; };
+
+// Tiro real (TS%) y puntos de FanDuel. Van al final de los rasgos: así lo medido antes de contarlos sigue valiendo.
+const conjuntos = (x) => [x[PTS] / (2 * (x[FGA] + 0.44 * x[FTA])), x[PTS] + 1.2 * (x[OREB] + x[DREB]) + 1.5 * x[AST] + 3 * (x[STL] + x[BLK]) - x[TOV]];
 
 // ───────── quién juega ─────────
 export const APORTA = ['minutos', 'pts', 'fga', 'tpa', 'fta', 'reb', 'ast', 'stl', 'blk', 'tov', 'mas_menos']; const J = APORTA.length;
@@ -78,7 +81,7 @@ const EXIGE = [1, 2000, 10000, 300]; // fuerza, pista y descanso; estadísticas 
 function rasgos(x, { a, que }) {
   const s = que === 'dif' ? -1 : 1; const r = []; const g = []; const pon = (h, v, k) => { r.push(h + s * v); g.push(k); }; const suelto = (v) => { r.push(v); g.push(0); };
   suelto(x.fuerza[`FG|${que}`]); if (a !== 'FG') suelto(x.fuerza[`${a}|${que}`]); if (que === 'dif') suelto(x.neutral ? 0 : 1); const [h, v] = x.descanso; pon(+(h <= 1), +(v <= 1), 0); pon(Math.min(h, 4), Math.min(v, 4), 0);
-  const [[th, tv], [uh, uv]] = x.est; for (let k = 0; k < S; k++) pon(th[k], tv[k], 1); for (let k = 0; k < S; k++) pon(uh[k] - th[k], uv[k] - tv[k], 2); const [ph, pv] = [porcentajes(th, tv), porcentajes(tv, th)]; ph.forEach((y, k) => pon(y, pv[k], 1)); for (let k = 0; k < 2 * J; k++) pon(x.jug[0][k], x.jug[1][k], 3);
+  const [[th, tv], [uh, uv]] = x.est; for (let k = 0; k < S; k++) pon(th[k], tv[k], 1); for (let k = 0; k < S; k++) pon(uh[k] - th[k], uv[k] - tv[k], 2); const [ph, pv] = [porcentajes(th, tv), porcentajes(tv, th)]; ph.forEach((y, k) => pon(y, pv[k], 1)); for (let k = 0; k < 2 * J; k++) pon(x.jug[0][k], x.jug[1][k], 3); const ch = conjuntos(th); conjuntos(tv).forEach((y, k) => pon(ch[k], y, 1));
   return { r, g };
 }
 

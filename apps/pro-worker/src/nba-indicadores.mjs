@@ -1,12 +1,11 @@
 // Una vez al día, cuando se publican: descarga los indicadores avanzados de la NBA, los guarda y vuelve a medir cuánto cuenta cada uno (NBA y NCAA). Se ejecuta en un proceso aparte (actualizarIndicadores) para no parar los partidos en vivo.
-import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { TEMPORADA } from './config.mjs';
 import { pool, q } from './db.mjs';
 import { ajustar } from './indicadores-baloncesto.mjs';
 import { EQUIPOS } from './equipos-calculo.mjs';
 import { guardarCajas } from './equipos.mjs';
+import { medirAparte } from './medir-aparte.mjs';
 import { FICHEROS_PARTIDO, columnas, descargar, equiposPartido, ficheroCalendario, ficheroEquipos, ficheroJugadores, ficherosTotales, juegosCalendario, jugadoresPartido, porPartido, publicado, totalesJugadores } from './nba-abiertos.mjs';
 import { temporadaJugadores } from './nba-datos.mjs';
 import { CAJA, medidor } from './jugadores-hoy.mjs';
@@ -18,7 +17,7 @@ const CRUCES = { jugadores: [`nba_crosswalk/nba_player_crosswalk_${ANYO}.parquet
 const TOTALES = ficherosTotales(ANYO); const PARTIDO = Object.fromEntries(Object.entries(FICHEROS_PARTIDO).map(([k, [carpeta, nombre, cols]]) => [k, [`${carpeta}/${nombre}_${ANYO}.parquet`, cols]]));
 const bajar = async (lista) => Object.fromEntries(await Promise.all(Object.entries(lista).map(async ([k, [ruta, cols]]) => { const b = await descargar(ruta); if (!b) throw new Error(`no está ${ruta}`); return [k, await columnas(b, cols)]; })));
 // Cuándo se publicó lo último de lo que se usa: cambia si hay algo nuevo. CALCULO: súbelo al cambiar lo que se mide, para que se mida otra vez al arrancar.
-const CALCULO = 3;
+const CALCULO = 4;
 export const ultimaPublicacion = async () => `${CALCULO}|${new Date(Math.max(...await Promise.all([...Object.values(TOTALES), ...Object.values(PARTIDO), ...Object.values(CRUCES), ...['nba', 'ncaab'].flatMap((d) => [ficheroEquipos(d, ANYO), ficheroJugadores(d, ANYO)])].map(([ruta]) => publicado(ruta))))).toISOString()}`;
 
 async function cargar() {
@@ -60,7 +59,7 @@ async function equipos(deporte) {
 }
 
 const AQUI = fileURLToPath(import.meta.url);
-export async function actualizarIndicadores() { const { stdout } = await promisify(execFile)(process.execPath, ['--max-old-space-size=900', AQUI], { env: process.env, timeout: 600000, maxBuffer: 1 << 24 }); return JSON.parse(stdout.trim().split('\n').at(-1)); }
+export const actualizarIndicadores = () => medirAparte(AQUI, [], 600000);
 if (process.argv[1] === AQUI) {
   try { const r = { carga: await cargar() }; for (const [d, nombre] of [['nba', 'equiposNba'], ['ncaab', 'equiposNcaa']]) { const { previas, resumen } = await equipos(d); r[nombre] = resumen; r[d] = await medir(d, previas); } console.log(JSON.stringify(r)); await pool.end(); } catch (e) { console.error(e.message); process.exit(1); }
 }

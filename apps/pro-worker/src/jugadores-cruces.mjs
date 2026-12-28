@@ -12,9 +12,9 @@ const LARGO = 20; // días sin jugar a partir de los que el descanso ya no cuent
 export const CASTIGO = { propio: 300, partido: 3000, extra: 100 };
 
 // ───────── lo de cada jugador y lo de cada equipo, partido a partido ─────────
-// c, la configuración del deporte (JUGADORES, jugadores-datos.mjs): cuentas, lo que se cuenta de cada jugador en un partido; papeles: { papel: { indicadores: { nombre: [cuenta, entre cuál] }, mercados: { mercado: { de: [[cuenta, veces]], uso: la cuenta que dice que jugó en ese papel, minimo } }, contra: el papel del que tiene delante } };
+// c, la configuración del deporte (JUGADORES, jugadores-datos.mjs): cuentas, lo que se cuenta de cada jugador en un partido; papeles: { papel: { indicadores: { nombre: [cuenta, entre cuál] }, mercados: { mercado: { de: [[cuenta, veces]], uso: la cuenta que dice que jugó en ese papel, minimo } }, desde: [cuenta, lo mínimo de media para tener los mercados sin mínimo propio], contra: el papel del que tiene delante } };
 // principal, el papel del que se cuentan las bajas; larga y corta, partidos en los que uno pasa a contar la mitad; freno, partidos de lo normal en su puesto que se suman a los suyos; arrastre, lo que queda de la temporada anterior; equipo: { vida, freno, puesto }; plantilla: como en bajas.mjs.
-const armar = (c) => { const ix = new Map(c.cuentas.map((k, i) => [k, i])); const de = (k) => { const i = ix.get(k); if (i === undefined) throw new Error(`cuenta desconocida: ${k}`); return i; }; return Object.fromEntries(Object.entries(c.papeles).map(([p, x]) => [p, { ...x, lista: Object.values(x.indicadores).map((l) => l.map(de)), mercados: Object.fromEntries(Object.entries(x.mercados).map(([m, y]) => { const l = y.de.map(([k, v = 1]) => [de(k), v]); const uso = y.uso === undefined ? null : de(y.uso); return [m, { ...y, l, valor: (v) => { let s = 0; for (const [i, w] of l) s += w * v[i]; return s; }, cuenta: (v) => uso === null || v[uso] > 0 }]; })) }])); };
+const armar = (c) => { const ix = new Map(c.cuentas.map((k, i) => [k, i])); const de = (k) => { const i = ix.get(k); if (i === undefined) throw new Error(`cuenta desconocida: ${k}`); return i; }; return Object.fromEntries(Object.entries(c.papeles).map(([p, x]) => [p, { ...x, desde: x.desde && [de(x.desde[0]), x.desde[1]], lista: Object.values(x.indicadores).map((l) => l.map(de)), mercados: Object.fromEntries(Object.entries(x.mercados).map(([m, y]) => { const l = y.de.map(([k, v = 1]) => [de(k), v]); const uso = y.uso === undefined ? null : de(y.uso); return [m, { ...y, l, valor: (v) => { let s = 0; for (const [i, w] of l) s += w * v[i]; return s; }, cuenta: (v) => uso === null || v[uso] > 0 }]; })) }])); };
 const normalesDe = (c, papeles, temporadas) => { const r = Object.fromEntries(Object.keys(papeles).map((p) => [p, {}])); for (const { gente } of temporadas) for (const l of gente.values()) for (const f of l) for (const q of [f.puesto, 'todos']) { const x = (r[f.papel][q] ??= { n: 0, v: new Float64Array(c.cuentas.length) }); x.n++; f.c.forEach((y, i) => { x.v[i] += y; }); } return Object.fromEntries(Object.entries(r).map(([p, x]) => [p, Object.fromEntries(Object.entries(x).map(([q, { n, v }]) => [q, v.map((y) => y / n)]))])); };
 
 function seguirGente(c, papeles, normales, K) {
@@ -31,6 +31,8 @@ function seguirGente(c, papeles, normales, K) {
     },
     // Lo que hace en un mercado: [a la larga, lo que se ha movido últimamente].
     base(papel, id, mercado) { const x = jugadores.get(`${papel}|${id}`); const mu = muDe(papel, x.puesto); let [a, b] = [0, 0]; for (const [i, w] of papeles[papel].mercados[mercado].l) { const l = largo(x, mu, i); a += w * l; b += w * ((x.s[i] + c.corta * l) / (x.ws + c.corta) - l); } return [a, b]; },
+    // Si juega lo bastante en ese papel para tener líneas (`desde` del papel): los mercados sin mínimo propio.
+    fijo(papel, id) { const { desde } = papeles[papel]; const x = jugadores.get(`${papel}|${id}`); return !desde || largo(x, muDe(papel, x.puesto), desde[0]) >= desde[1]; },
     // Lo que un equipo deja hacer a los de un puesto en un mercado frente a lo que esos jugadores suelen hacer (0: lo mismo).
     cedePuesto(e, puesto, mercado) { const v = cede.get(`${e}|${puesto}`)?.[mercado]; if (!v || !(v[1] > 0)) return 0; const n = (c.equipo.puesto * v[1]) / v[2]; return (v[0] + n) / (v[1] + n) - 1; },
     // Lo que pierde o recupera un equipo en cada cuenta: entero y por puestos. fuera: Set de los que no juegan; null: no se sabe.
@@ -64,69 +66,83 @@ const EXTRAS = 7; // lo de cada jugador ese día, por mercado: lo que deja hacer
 const extras = (p, { cede, grupo, vuelve, nuevo, parado }) => [p * cede, grupo, p * grupo, p * vuelve, p * nuevo, p * parado, p];
 const suEstado = (x, g, equipo, inicio) => { const u = g.ultimo.get(equipo); return { vuelve: u && x.inicio < u - DIA ? 1 : 0, nuevo: x.equipo !== equipo ? 1 : 0, parado: inicio - x.inicio > 21 * DIA ? 1 : 0 }; };
 
+// Listas de números que crecen, sin un objeto por fila: son millones.
+const lista = (T = Float32Array) => { let v = new T(1024); let n = 0; return { mete(x) { if (n === v.length) { const w = new T(2 * n); w.set(v); v = w; } v[n++] = x; }, get n() { return n; }, get v() { return v; } }; };
+const FILAS = 4096; const tabla = () => { const trozos = []; let n = 0; let Q = 0; return { mete(x) { Q = x.length; if (n % FILAS === 0) trozos.push(new Float32Array(FILAS * Q)); trozos.at(-1).set(x, (n % FILAS) * Q); return n++; }, fila: (i) => trozos[Math.floor(i / FILAS)].subarray((i % FILAS) * Q, (i % FILAS) * Q + Q), get Q() { return Q; } }; };
 const recorta = (z) => Math.max(-TOPE, Math.min(TOPE, z)); const TOPE = 5; // un dato rarísimo no manda más que uno muy raro
-// Los pesos de y ≈ fijo + w·x, con cada columna en la misma escala. fila(i, x): escribe la fila i en x.
-function regresion(n, P, fila, y, castigo, tope) {
-  const x = new Float64Array(P); const mu = new Float64Array(P); const sd = new Float64Array(P); for (let i = 0; i < n; i++) { fila(i, x); for (let k = 0; k < P; k++) { mu[k] += x[k]; sd[k] += x[k] * x[k]; } } for (let k = 0; k < P; k++) { mu[k] /= n; sd[k] = Math.sqrt(Math.max(0, sd[k] / n - mu[k] ** 2)); } let my = 0; for (let i = 0; i < n; i++) my += y[i] / n;
-  const A = new Float64Array(P * P); const z = new Float64Array(P); for (let i = 0; i < n; i++) { fila(i, x); const r = y[i] - my; for (let k = 0; k < P; k++) x[k] = sd[k] > 1e-9 ? tope[k]((x[k] - mu[k]) / sd[k]) : 0; for (let k = 0; k < P; k++) { const a = x[k]; if (!a) continue; z[k] += a * r; const f = k * P; for (let q = 0; q <= k; q++) A[f + q] += a * x[q]; } }
-  return { w: resolverPlana(A, castigo, z, P), mu, sd, fijo: my, tope };
+// A += Σ pesos·z·zᵀ, la mitad de abajo, de cuatro en cuatro filas (es donde se va el tiempo). Z: filas de P; n: cuántas valen.
+function acumula(A, P, Z, W, n) {
+  for (let i = n; i < 4; i++) W[i] = 0; const [z0, z1, z2, z3] = Z; for (let k = 0; k < P; k++) { const [a, b, c, d] = [W[0] * z0[k], W[1] * z1[k], W[2] * z2[k], W[3] * z3[k]]; if (!a && !b && !c && !d) continue; const f = k * P; for (let q = 0; q <= k; q++) A[f + q] += a * z0[q] + b * z1[q] + c * z2[q] + d * z3[q]; }
 }
-const aplica = ({ w, mu, sd, fijo, tope }, x) => { let s = fijo; for (let k = 0; k < w.length; k++) if (sd[k] > 1e-9) s += w[k] * tope[k]((x[k] - mu[k]) / sd[k]); return s; };
+const cuatro = (P) => [0, 1, 2, 3].map(() => new Float64Array(P));
+const medidas = (n, P, fila) => { const x = new Float64Array(P); const mu = new Float64Array(P); const sd = new Float64Array(P); for (let i = 0; i < n; i++) { fila(i, x); for (let k = 0; k < P; k++) { mu[k] += x[k]; sd[k] += x[k] * x[k]; } } for (let k = 0; k < P; k++) { mu[k] /= n; sd[k] = Math.sqrt(Math.max(0, sd[k] / n - mu[k] ** 2)); } return { mu, sd }; };
+const enEscala = (x, { mu, sd }, tope) => { for (let k = 0; k < x.length; k++) x[k] = sd[k] > 1e-9 ? tope((x[k] - mu[k]) / sd[k]) : 0; };
 
 // ───────── cuánto cuenta cada cosa ─────────
 // temporadas: [{ juegos: [{ id, inicio, equipos, neutral }], datos: Map 'partido|equipo' → { indicador: n }, gente: Map 'partido|equipo' → [{ id, papel, puesto, c }], delante: Map 'partido|equipo' → { papel: id } (el portero o el lanzador que sale), del: Map partido → [n] }], de la más antigua a la de ahora. nombres: los indicadores de equipo.
 // Devuelve { casos, error, previas, modelo }. error: en la temporada de ahora, con lo medido solo en las anteriores, lo que falla el promedio del jugador, lo que falla solo con lo suyo y lo que falla con el partido de hoy. previas: Map 'partido|jugador' → lo que se esperaba de él. modelo: lo que necesita esperarGente(), para guardarlo.
 const NECESARIOS = 400;
 export function ajustarGente(c, temporadas, nombres, castigo = { ...CASTIGO, ...c.castigo }) {
-  const papeles = armar(c); const K = nombres.length; const normales = normalesDe(c, papeles, temporadas); const esc = escalas(temporadas.flatMap((t) => [...t.datos.values()]), nombres); const g = seguirGente(c, papeles, normales, K); const enEscala = (d) => (d ? Float64Array.from(nombres, (k, i) => (Number.isFinite(d[k]) ? (d[k] - esc.media[i]) / esc.escala[i] : 0)) : null);
-  const lados = Object.fromEntries(Object.keys(papeles).map((p) => [p, []])); const casos = Object.fromEntries(Object.values(papeles).flatMap((p) => Object.keys(p.mercados)).map((m) => [m, []])); const puestos = Object.fromEntries(Object.entries(normales).map(([p, x]) => [p, Object.keys(x).filter((q) => q !== 'todos')])); const dados = {}; const ultima = temporadas.length - 1;
+  const papeles = armar(c); const K = nombres.length; const normales = normalesDe(c, papeles, temporadas); const esc = escalas(temporadas.flatMap((t) => [...t.datos.values()]), nombres); const g = seguirGente(c, papeles, normales, K); const aEscala = (d) => (d ? Float64Array.from(nombres, (k, i) => (Number.isFinite(d[k]) ? (d[k] - esc.media[i]) / esc.escala[i] : 0)) : null);
+  // Los mercados sin mínimo propio llevan los mismos casos: lo del día se apunta una vez.
+  const lados = Object.fromEntries(Object.keys(papeles).map((p) => [p, []])); const inds = Object.fromEntries(Object.keys(papeles).map((p) => [p, tabla()])); const listas = (l) => Object.fromEntries(l.map((k) => [k, lista(k === 'b' ? Float64Array : Float32Array)])); const casos = Object.fromEntries(Object.values(papeles).flatMap((p) => { const juntos = { quien: [], ...listas(DEL_DIA) }; return Object.entries(p.mercados).map(([m, y]) => [m, { ...(y.minimo === undefined ? juntos : { quien: [], ...listas(DEL_DIA) }), ...listas(DEL_MERCADO) }]); })); const puestos = Object.fromEntries(Object.entries(normales).map(([p, x]) => [p, Object.keys(x).filter((q) => q !== 'todos')])); const dados = {}; const ultima = temporadas.length - 1;
   temporadas.forEach(({ juegos, datos, gente, delante, del }, t) => {
     if (t) g.nueva(); dados.t = new Map(); const D = del?.values().next().value?.length ?? 0;
     for (const hoy of Map.groupBy(juegos, (j) => dia(j.inicio)).values()) {
       const listos = hoy.map((j) => {
         const filas = j.equipos.map((e) => gente.get(`${j.id}|${e}`) ?? []); const medias = new Map(); const jugaron = filas.map((l) => new Set(l.filter((f) => f.papel === c.principal).map((f) => f.id))); const fuera = j.equipos.map((e, k) => (!jugaron[k].size ? null : c.previsto ? new Set(g.plantillas.plantilla(e).filter((x) => yaFaltaba(x, c.previsto)).map((x) => x.id)) : g.ausentes(e, jugaron[k]))); const falta = j.equipos.map((e, k) => g.faltan(e, fuera[k]));
         j.equipos.forEach((e, k) => { const deLado = {}; for (const f of filas[k]) {
-          const x = g.jugadores.get(`${f.papel}|${f.id}`); if (!x?.wl) continue; const p = papeles[f.papel]; const med = {}; medias.set(`${f.papel}|${f.id}`, med); let ind = null; const lleva = dados.t.get(`${f.papel}|${f.id}`);
+          const x = g.jugadores.get(`${f.papel}|${f.id}`); if (!x?.wl) continue; const p = papeles[f.papel]; const med = {}; medias.set(`${f.papel}|${f.id}`, med); let ind = -1; let apuntado = false; const lleva = dados.t.get(`${f.papel}|${f.id}`);
           for (const [m, y] of Object.entries(p.mercados)) {
-            const [b, corta] = g.base(f.papel, f.id, m); med[m] = b; if (!t || !y.cuenta(f.c) || b < y.minimo || (y.papel && g.base(f.papel, f.id, y.papel)[0] === 0)) continue;
-            ind ??= Float32Array.from([...g.indicadores(f.papel, f.id), ...puestos[f.papel].map((q) => (q === x.puesto ? 1 : 0))]);
-            if (!deLado[f.papel]) { deLado[f.papel] = lados[f.papel].length; lados[f.papel].push(delLado(g, papeles, f.papel, { equipo: e, rival: j.equipos[1 - k], campo: j.neutral ? 0 : k ? -0.5 : 0.5, inicio: j.inicio, suyos: falta[k], otros: falta[1 - k], delante: delante?.get(`${j.id}|${j.equipos[1 - k]}`)?.[p.contra], del: del?.get(j.id) ?? new Array(D).fill(0) })); }
-            const grupo = y.l.reduce((a, [i, w]) => a + w * (falta[k].puestos[x.puesto]?.[i] ?? 0), 0); const u = lleva?.[m]; casos[m].push({ t, lado: deLado[f.papel], ind, b, corta, y: y.valor(f.c), e: { cede: g.cedePuesto(j.equipos[1 - k], x.puesto, m), grupo, ...suEstado(x, g, e, j.inicio) }, prom: u?.n >= 3 ? u.s / u.n : null, quien: `${j.id}|${f.id}` });
+            const [b, corta] = g.base(f.papel, f.id, m); med[m] = b; if (!t || !y.cuenta(f.c) || (y.minimo === undefined ? !g.fijo(f.papel, f.id) : b < y.minimo) || (y.papel && g.base(f.papel, f.id, y.papel)[0] === 0)) continue;
+            if (ind < 0) ind = inds[f.papel].mete([...g.indicadores(f.papel, f.id), ...puestos[f.papel].map((q) => (q === x.puesto ? 1 : 0))]);
+            if (!deLado[f.papel]) { deLado[f.papel] = lados[f.papel].length; lados[f.papel].push(Float32Array.from(delLado(g, papeles, f.papel, { equipo: e, rival: j.equipos[1 - k], campo: j.neutral ? 0 : k ? -0.5 : 0.5, inicio: j.inicio, suyos: falta[k], otros: falta[1 - k], delante: delante?.get(`${j.id}|${j.equipos[1 - k]}`)?.[p.contra], del: del?.get(j.id) ?? new Array(D).fill(0) }))); }
+            const grupo = y.l.reduce((a, [i, w]) => a + w * (falta[k].puestos[x.puesto]?.[i] ?? 0), 0); const u = lleva?.[m]; const c1 = casos[m]; const { vuelve, nuevo, parado } = suEstado(x, g, e, j.inicio); const v = { t, lado: deLado[f.papel], ind, b, corta, y: y.valor(f.c), cede: g.cedePuesto(j.equipos[1 - k], x.puesto, m), grupo, vuelve, nuevo, parado, prom: u?.n >= 3 ? u.s / u.n : NaN }; for (const q of DEL_MERCADO) c1[q].mete(v[q]); if (y.minimo === undefined && apuntado) continue; for (const q of DEL_DIA) c1[q].mete(v[q]); if (t === ultima) c1.quien.push(`${j.id}|${f.id}`); if (y.minimo === undefined) apuntado = true;
           }
         } });
         return [j, filas, medias];
       });
       for (const [j, filas, medias] of listos) {
-        const z = j.equipos.map((e) => enEscala(datos.get(`${j.id}|${e}`))); g.sumar(j, filas, z.every(Boolean) ? z : null, medias);
+        const z = j.equipos.map((e) => aEscala(datos.get(`${j.id}|${e}`))); g.sumar(j, filas, z.every(Boolean) ? z : null, medias);
         for (const f of filas.flat()) { const k = `${f.papel}|${f.id}`; const u = dados.t.get(k) ?? dados.t.set(k, {}).get(k); for (const [m, y] of Object.entries(papeles[f.papel].mercados)) if (y.cuenta(f.c)) { const v = (u[m] ??= { n: 0, s: 0 }); v.n++; v.s += y.valor(f.c); } }
       }
     }
   });
-  const papelDe = Object.fromEntries(Object.entries(papeles).flatMap(([p, x]) => Object.keys(x.mercados).map((m) => [m, p]))); const mide = (m, l) => pesosDe(l, lados[papelDe[m]], castigo, papeles[papelDe[m]].lista.length); const r3 = (x) => Math.round(x * 1000) / 1000;
+  const papelDe = Object.fromEntries(Object.entries(papeles).flatMap(([p, x]) => Object.keys(x.mercados).map((m) => [m, p]))); const r3 = (x) => Math.round(x * 1000) / 1000; const comunes = new Map(); // los mercados que se miden con los mismos partidos comparten la mitad de las cuentas
+  const mide = (m, hasta) => { const p = papelDe[m]; const l = Object.fromEntries(COLUMNAS.map((k) => [k, casos[m][k].v.subarray(0, hasta)])); const clave = `${p}|${hasta}`; return pesosDe(l, hasta, inds[p], lados[p], castigo, papeles[p].lista.length, papeles[p].mercados[m].minimo === undefined ? { get: () => comunes.get(clave), set: (x) => comunes.set(clave, x) } : null); };
   const error = {}; const pesos = {}; let n = 0; const previas = new Map();
   for (const [m, l] of Object.entries(casos)) {
-    n += l.length; const antes = l.filter((x) => x.t < ultima); const hoy = l.filter((x) => x.t === ultima && x.prom !== null); const si = papeles[papelDe[m]].mercados[m].si;
-    if (antes.length >= NECESARIOS && hoy.length) { const w = mide(m, antes); const p = hoy.map((x) => predice(w, x, lados[papelDe[m]][x.lado], si)); const falla = (f) => r3(Math.sqrt(suma(hoy.map((x, i) => (f(x, i) - x.y) ** 2)) / hoy.length)); error[m] = { n: hoy.length, media: r3(suma(hoy.map((x) => x.y)) / hoy.length), dice: r3(suma(p) / p.length), promedio: falla((x) => x.prom), suyo: falla((x) => w.uno(x)), hoy: falla((x, i) => p[i]) }; hoy.forEach((x, i) => { const o = previas.get(x.quien) ?? previas.set(x.quien, {}).get(x.quien); o[m] = p[i]; }); }
-    if (l.length >= NECESARIOS) pesos[m] = mide(m, l);
+    const total = l.t.n; n += total; let corte = 0; while (corte < total && l.t.v[corte] < ultima) corte++; const hoy = []; for (let i = corte; i < total; i++) if (Number.isFinite(l.prom.v[i])) hoy.push(i); const { si } = papeles[papelDe[m]].mercados[m];
+    if (corte >= NECESARIOS && hoy.length) { const w = mide(m, corte); const uno = hoy.map((i) => w.uno(l.b.v[i], l.corta.v[i], inds[papelDe[m]].fila(l.ind.v[i]))); const p = hoy.map((i, q) => acota(uno[q] + corrige(w.w2, uno[q], lados[papelDe[m]][l.lado.v[i]], { cede: l.cede.v[i], grupo: l.grupo.v[i], vuelve: l.vuelve.v[i], nuevo: l.nuevo.v[i], parado: l.parado.v[i] }), si)); const falla = (f) => { let s = 0; hoy.forEach((i, q) => { s += (f(i, q) - l.y.v[i]) ** 2; }); return r3(Math.sqrt(s / hoy.length)); };
+      error[m] = { n: hoy.length, media: r3(suma(hoy.map((i) => l.y.v[i])) / hoy.length), dice: r3(suma(p) / p.length), promedio: falla((i) => l.prom.v[i]), suyo: falla((i, q) => uno[q]), hoy: falla((i, q) => p[q]) }; hoy.forEach((i, q) => { const quien = l.quien[i - corte]; const o = previas.get(quien) ?? previas.set(quien, {}).get(quien); o[m] = p[q]; }); }
+    if (total >= NECESARIOS) pesos[m] = mide(m, total);
   }
   return { casos: n, error, previas, modelo: resumen(c, g, papeles, puestos, pesos, temporadas.at(-1)) };
 }
-const predice = (w, x, lado, si) => { const p = w.uno(x); const y = p + w.dos(p, lado, x.e); return Math.max(0, si ? Math.min(1, y) : y); };
+const DEL_DIA = ['t', 'lado', 'ind', 'vuelve', 'nuevo', 'parado']; const DEL_MERCADO = ['b', 'corta', 'y', 'cede', 'grupo', 'prom']; const COLUMNAS = [...DEL_DIA, ...DEL_MERCADO]; // lo que se apunta de cada jugador en cada partido, y en cada mercado
+const acota = (y, si) => Math.max(0, si ? Math.min(1, y) : y);
 
 const SUYOS = 3; // lo que hace en ese mercado a la larga, lo que se ha movido y lo mismo al cuadrado: los muy buenos se alejan de los demás más de lo que parece
-function pesosDe(l, lados, castigo, N) {
-  const Q = l[0].ind.length; const P = Q + SUYOS; const poner = (c, x) => { x[0] = c.b; x[1] = c.corta; x[2] = c.b * c.b; for (let k = 0; k < Q; k++) x[k + SUYOS] = c.ind[k]; }; const fila = (i, x) => poner(l[i], x); const y = l.map((c) => c.y);
-  const uno = regresion(l.length, P, fila, y, Float64Array.from({ length: P }, (_, k) => (k < SUYOS ? [1, 30, 30][k] : k < SUYOS + 2 * N ? castigo.propio : castigo.extra)), Array.from({ length: P }, (_, k) => (k < SUYOS ? (z) => z : recorta)));
-  const x = new Float64Array(P); const p1 = l.map((c, i) => { fila(i, x); return Math.max(0, aplica(uno, x)); }); const dos = pesosPartido(l, lados, p1, castigo); return { uno: (c) => { poner(c, x); return Math.max(0, aplica(uno, x)); }, dos: (p, lado, e) => corrige(dos, p, lado, e), w1: uno, w2: dos };
+// l: las columnas de los n primeros casos del mercado; inds: los indicadores de cada jugador en cada partido; comun: dónde se guarda lo que comparten los mercados que se miden con los mismos casos.
+function pesosDe(l, n, inds, lados, castigo, N, comun) {
+  const { Q } = inds; const P = Q + SUYOS; const W = new Float64Array(4).fill(1); const lee = (i, x) => x.set(inds.fila(l.ind[i])); const suyos = (i, x) => { x[0] = l.b[i]; x[1] = l.corta[i]; x[2] = l.b[i] * l.b[i]; }; const igual = (z) => z;
+  let c = comun?.get(); if (!c) { const e = medidas(n, Q, lee); const B = new Float64Array(Q * Q); const Z = cuatro(Q); for (let i = 0; i < n; i += 4) { const m = Math.min(4, n - i); W.fill(1); for (let q = 0; q < m; q++) { lee(i + q, Z[q]); enEscala(Z[q], e, recorta); } acumula(B, Q, Z, W, m); } c = { ...e, B }; comun?.set(c); }
+  const s = medidas(n, SUYOS, suyos); let my = 0; for (let i = 0; i < n; i++) my += l.y[i] / n; const A = new Float64Array(P * P); const z = new Float64Array(P); const x = new Float64Array(Q); const v = new Float64Array(SUYOS);
+  for (let k = 0; k < Q; k++) for (let q = 0; q <= k; q++) A[(k + SUYOS) * P + q + SUYOS] = c.B[k * Q + q];
+  for (let i = 0; i < n; i++) { suyos(i, v); enEscala(v, s, igual); lee(i, x); enEscala(x, c, recorta); const r = l.y[i] - my; for (let k = 0; k < SUYOS; k++) { z[k] += v[k] * r; for (let q = 0; q <= k; q++) A[k * P + q] += v[k] * v[q]; } for (let k = 0; k < Q; k++) { const a = x[k]; if (!a) continue; const f = (k + SUYOS) * P; z[k + SUYOS] += a * r; A[f] += a * v[0]; A[f + 1] += a * v[1]; A[f + 2] += a * v[2]; } }
+  const w = resolverPlana(A, Float64Array.from({ length: P }, (_, k) => (k < SUYOS ? [1, 30, 30][k] : k < SUYOS + 2 * N ? castigo.propio : castigo.extra)), z, P);
+  const uno = (b, corta, ind) => { let y = my; [b, corta, b * b].forEach((a, k) => { if (s.sd[k] > 1e-9) y += (w[k] * (a - s.mu[k])) / s.sd[k]; }); for (let k = 0; k < Q; k++) if (c.sd[k] > 1e-9) y += w[k + SUYOS] * recorta((ind[k] - c.mu[k]) / c.sd[k]); return Math.max(0, y); };
+  const p1 = new Float64Array(n); for (let i = 0; i < n; i++) p1[i] = uno(l.b[i], l.corta[i], inds.fila(l.ind[i])); return { uno, w2: pesosPartido(l, n, lados, p1, castigo) };
 }
 // Lo que cambia el partido de hoy, por lo que hace él: y − p ≈ p·(z del lado · w) + extras·v. Los del mismo lado comparten z: se suman juntos.
-function pesosPartido(l, lados, p1, castigo) {
-  const S = lados[0].length; const P = S + EXTRAS; const usados = new Map(); l.forEach((c, i) => { const u = usados.get(c.lado) ?? usados.set(c.lado, { pp: 0, pr: 0, pe: new Float64Array(EXTRAS) }).get(c.lado); const p = p1[i]; const e = extras(p, c.e); u.pp += p * p; u.pr += p * (c.y - p); for (let k = 0; k < EXTRAS; k++) u.pe[k] += p * e[k]; });
-  const mu = new Float64Array(S); const sd = new Float64Array(S); const n = new Float64Array(S); for (const i of usados.keys()) { const z = lados[i]; for (let k = 0; k < S; k++) if (Number.isFinite(z[k])) { mu[k] += z[k]; sd[k] += z[k] ** 2; n[k]++; } } for (let k = 0; k < S; k++) { mu[k] = n[k] ? mu[k] / n[k] : 0; sd[k] = n[k] ? Math.sqrt(Math.max(0, sd[k] / n[k] - mu[k] ** 2)) : 0; }
-  const A = new Float64Array(P * P); const b = new Float64Array(P); const z = new Float64Array(S); let todo = 0;
-  for (const [i, u] of usados) { const c = lados[i]; for (let k = 0; k < S; k++) z[k] = sd[k] > 1e-9 && Number.isFinite(c[k]) ? recorta((c[k] - mu[k]) / sd[k]) : 0; todo += u.pp; for (let k = 0; k < S; k++) { if (!z[k]) continue; b[k] += z[k] * u.pr; const a = u.pp * z[k]; const f = k * P; for (let q = 0; q <= k; q++) A[f + q] += a * z[q]; for (let q = 0; q < EXTRAS; q++) A[(S + q) * P + k] += z[k] * u.pe[q]; } }
-  l.forEach((c, i) => { const e = extras(p1[i], c.e); const r = c.y - p1[i]; for (let k = 0; k < EXTRAS; k++) { b[S + k] += e[k] * r; for (let q = 0; q <= k; q++) A[(S + k) * P + S + q] += e[k] * e[q]; } });
-  const media = todo / l.length; const F = Float64Array.from({ length: P }, (_, k) => (k < S - 5 ? castigo.partido : castigo.extra) * (k < S ? media : Math.max(1e-9, A[k * P + k] / l.length))); const w = resolverPlana(A, F, b, P); return { w: w.slice(0, S), mu, sd, e: w.slice(S) };
+function pesosPartido(l, n, lados, p1, castigo) {
+  const S = lados[0].length; const P = S + EXTRAS; const e = new Float64Array(EXTRAS); const deEl = (i) => { const p = p1[i]; e[0] = p * l.cede[i]; e[1] = l.grupo[i]; e[2] = p * l.grupo[i]; e[3] = p * l.vuelve[i]; e[4] = p * l.nuevo[i]; e[5] = p * l.parado[i]; e[6] = p; return p; };
+  const usados = new Map(); for (let i = 0; i < n; i++) { const p = deEl(i); let u = usados.get(l.lado[i]); if (!u) usados.set(l.lado[i], u = { pp: 0, pr: 0, pe: new Float64Array(EXTRAS) }); u.pp += p * p; u.pr += p * (l.y[i] - p); for (let k = 0; k < EXTRAS; k++) u.pe[k] += p * e[k]; }
+  const mu = new Float64Array(S); const sd = new Float64Array(S); const van = new Float64Array(S); for (const i of usados.keys()) { const z = lados[i]; for (let k = 0; k < S; k++) if (Number.isFinite(z[k])) { mu[k] += z[k]; sd[k] += z[k] ** 2; van[k]++; } } for (let k = 0; k < S; k++) { mu[k] = van[k] ? mu[k] / van[k] : 0; sd[k] = van[k] ? Math.sqrt(Math.max(0, sd[k] / van[k] - mu[k] ** 2)) : 0; }
+  const G = new Float64Array(S * S); const A = new Float64Array(P * P); const b = new Float64Array(P); const Z = cuatro(S); const W = new Float64Array(4); let todo = 0; let m = 0;
+  for (const [i, u] of usados) { const c = lados[i]; const z = Z[m]; for (let k = 0; k < S; k++) z[k] = sd[k] > 1e-9 && Number.isFinite(c[k]) ? recorta((c[k] - mu[k]) / sd[k]) : 0; W[m++] = u.pp; todo += u.pp; for (let k = 0; k < S; k++) { if (!z[k]) continue; b[k] += z[k] * u.pr; for (let q = 0; q < EXTRAS; q++) A[(S + q) * P + k] += z[k] * u.pe[q]; } if (m === 4) { acumula(G, S, Z, W, 4); m = 0; } } if (m) acumula(G, S, Z, W, m);
+  for (let k = 0; k < S; k++) for (let q = 0; q <= k; q++) A[k * P + q] = G[k * S + q]; for (let i = 0; i < n; i++) { const r = l.y[i] - deEl(i); for (let k = 0; k < EXTRAS; k++) { b[S + k] += e[k] * r; for (let q = 0; q <= k; q++) A[(S + k) * P + S + q] += e[k] * e[q]; } }
+  const media = todo / n; const F = Float64Array.from({ length: P }, (_, k) => (k < S - 5 ? castigo.partido : castigo.extra) * (k < S ? media : Math.max(1e-9, A[k * P + k] / n))); const w = resolverPlana(A, F, b, P); return { w: w.slice(0, S), mu, sd, e: w.slice(S) };
 }
 const deLosEquipos = ({ w, mu, sd }, lado) => { let z = 0; for (let k = 0; k < w.length; k++) if (sd[k] > 1e-9 && Number.isFinite(lado[k])) z += w[k] * recorta((lado[k] - mu[k]) / sd[k]); return z; };
 const corrige = (dos, p, lado, x) => { let r = p * deLosEquipos(dos, lado); const v = extras(p, x); for (let k = 0; k < EXTRAS; k++) r += dos.e[k] * v[k]; return r; };
@@ -138,7 +154,7 @@ function resumen(c, g, papeles, puestos, pesos, { juegos }) {
   for (const [m, { w2 }] of Object.entries(pesos)) r.mercados[m] = { w: v(w2.w), mu: v(w2.mu), sd: v(w2.sd), e: v(w2.e) };
   for (const [clave, x] of vivos) {
     const [papel, id] = clave.split('|'); const suyos = {}; const ind = g.indicadores(papel, id); if (delante.has(papel)) (r.delante[papel] ??= {})[id] = v(ind); const todo = Float32Array.from([...ind, ...puestos[papel].map((q) => (q === x.puesto ? 1 : 0))]);
-    for (const [m, y] of Object.entries(papeles[papel].mercados)) { if (!pesos[m]) continue; const [b, corta] = g.base(papel, id, m); if (b >= y.minimo) suyos[m] = red(pesos[m].uno({ b, corta, ind: todo })); } if (Object.keys(suyos).length) (r.jugadores[id] ??= {})[papel] = { equipo: x.equipo, puesto: x.puesto, inicio: x.inicio, m: suyos };
+    for (const [m, y] of Object.entries(papeles[papel].mercados)) { if (!pesos[m]) continue; const [b, corta] = g.base(papel, id, m); if (y.minimo === undefined ? g.fijo(papel, id) : b >= y.minimo) suyos[m] = red(pesos[m].uno(b, corta, todo)); } if (Object.keys(suyos).length) (r.jugadores[id] ??= {})[papel] = { equipo: x.equipo, puesto: x.puesto, inicio: x.inicio, m: suyos };
   }
   const equipos = new Set(vivos.map(([, x]) => x.equipo)); for (const e of equipos) {
     const { a, d } = g.nivel(e); const cede = {}; for (const [p, l] of Object.entries(puestos)) for (const q of l) for (const m of Object.keys(papeles[p].mercados)) { const x = g.cedePuesto(e, q, m); if (Math.abs(x) > 5e-4) (cede[q] ??= {})[m] = red(x); } r.equipos[e] = { a: v(a), d: v(d), cede, ultimo: g.ultimo.get(e) ?? null };
