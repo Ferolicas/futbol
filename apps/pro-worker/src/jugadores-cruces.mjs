@@ -175,6 +175,7 @@ export function esperarGente(c, modelo) {
     for (const [papel, x] of Object.entries(suyo)) {
       const lado = deEse(fuera, `${papel}|${equipo}`, () => delLado(g, papeles, papel, { equipo, rival, campo, inicio, suyos, otros, delante: delante?.[papeles[papel].contra], del })); const estado = suEstado(x, g, equipo, inicio);
       for (const [m, p] of Object.entries(x.m)) { if (EQ[m] !== papel || !modelo.mercados[m]) continue; const y = papeles[papel].mercados[m]; const grupo = y.l.reduce((a, [i, w]) => a + w * (suyos.puestos[x.puesto]?.[i] ?? 0), 0); const n = Math.max(0, p + corrige(modelo.mercados[m], p, lado, { cede: eq(rival).cede[x.puesto]?.[m] ?? 0, grupo, ...estado })); r[m] = y.si ? Math.min(1, n) : n; }
+      for (const [m, y] of Object.entries(papeles[papel].mercados)) if (y.si && modelo.mercados[m] && x.m[m] === undefined) r[m] = 0; // de sí o no y sin guardar: es tan raro en él que no llega ni al mínimo para medirlo
     } return r;
   };
 }

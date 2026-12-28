@@ -50,6 +50,11 @@ test('hockey: cada jugada va a quien la hace', () => {
   assert.deepEqual([uno.goles, uno.puntos, uno.tiros, uno.intentos, uno.taponados, uno.primer_gol, uno.goles_sup, uno.puntos_sup, uno.marca, uno.marca2, uno.provocados], [1, 1, 2, 3, 1, 1, 1, 1, 1, 0, 1]); assert.deepEqual([dos.goles, dos.asistencias, dos.gol_victoria, dos.gol_prorroga, dos.saques_ganados], [1, 1, 1, 1, 1]);
   assert.deepEqual([portero.paradas, portero.encajados, portero.tiros_contra, portero.encajados_sup, portero.pierde_prorroga, portero.a_cero], [1, 2, 3, 1, 1, 0]); assert.equal(local.find((f) => f.id === 3).puesto, 'D'); assert.equal(de(visita, 12).bloqueos, 1);
 });
+test('un sí o no tan raro en él que no se guarda cuenta como que hoy no lo hace; lo que lleva número, como que no se sabe', () => {
+  const g = JSON.parse(JSON.stringify(guardado)); const { m } = g.jugadores[id(1, 1)].jugador; assert.ok(m.gol > 0 && m.tiros > 0); delete m.gol; delete m.tiros;
+  const x = esperarGente(C, g)({ jugador: id(1, 1), equipo: 1, rival: 2, inicio, campo: 0.5, fuera: [new Set(), new Set()], delante: null, del: [] }); assert.equal(x.gol, 0); assert.equal(x.tiros, undefined);
+  assert.equal(lineasEspn('nhl', [{ pista: 18, goles: 1, asist: 0, tiros: 2, bloqueos: 0, golpes: 0, pp: 0 }], new Proxy({}, { get: () => 1 }), x).find((l) => l.mercado === 'gol'), undefined); // 1 de 1 no es un 100 %
+});
 test('líneas: con lo de hoy manda lo que se espera; quien no lo ha hecho nunca no la tiene; el gol, si hoy llega al 85 %', () => {
   const s = [3, 4, 5, 4].map((tiros) => ({ pista: 18, goles: 1, asist: 0, tiros, bloqueos: 0, golpes: 0, pp: 0 })); const l = (hoy) => Object.fromEntries(lineasEspn('nhl', s, new Proxy({}, { get: () => 1 }), hoy).map((x) => [x.mercado, x]));
   const a = l({ tiros: 2.7, bloqueos: 1.4, gol: 0.4 }); assert.deepEqual([a.tiros.linea, a.tiros.ahora, a.tiros.promedio], [2.5, 2.7, 4]); assert.equal(a.bloqueos, undefined); assert.equal(a.gol, undefined); assert.equal(l({ gol: 0.84 }).gol, undefined); assert.ok(l({ gol: 0.85 }).gol); assert.ok(l(null).gol);

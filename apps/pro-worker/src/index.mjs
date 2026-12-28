@@ -185,7 +185,7 @@ async function rehacer(deporte) {
   if (equipos.length && !DEPORTES_BAJAS.includes(deporte)) await generarEquipos(equipos, deporte); return new Set([...jugadores, ...equipos]).size;
 }
 // Al cambiar cómo se hacen las líneas (LINEAS), se rehacen una vez las de todos los partidos por jugar.
-const LINEAS = 3;
+const LINEAS = 4;
 async function lineasNuevas(deporte) { const clave = `lineas-${deporte}:${LINEAS}`; if (await hecha(clave)) return; const n = await rehacer(deporte); await marcar(clave, { partidos: n }); log(`${deporte}: líneas rehechas, ${n} partidos`); }
 
 // Fútbol americano, béisbol y hockey: lo mismo con lo que hizo cada equipo y cada jugador. Se mide otra vez cuánto cuenta cada indicador y se rehacen las líneas de equipos y de jugadores de los partidos que quedan.
