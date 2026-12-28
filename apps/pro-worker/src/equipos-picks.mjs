@@ -47,8 +47,8 @@ async function bajasDe(deporte, lista) {
   const fuera = lista.filter((x) => x.fuera); await q(`INSERT INTO dep_bajas (deporte, jugador_id, nombre, equipo_id) SELECT DISTINCT ON (id) $1, id, nombre, equipo FROM jsonb_to_recordset($2::jsonb) AS x(id int, nombre text, equipo int) ON CONFLICT (deporte, jugador_id) DO UPDATE SET visto = now(), nombre = EXCLUDED.nombre, equipo_id = EXCLUDED.equipo_id`, [deporte, JSON.stringify(fuera)]);
   const { rows } = await q(`SELECT jugador_id AS id, nombre, equipo_id AS equipo FROM dep_bajas WHERE deporte = $1 AND visto > now() - interval '${VUELVE} days' AND jugador_id <> ALL($2)`, [deporte, fuera.map((x) => x.id)]); return { fuera, vuelven: [...lista.filter((x) => !x.fuera), ...rows] };
 }
-// NBA: quién está fuera hoy, quién acaba de salir de la lista de lesionados y en qué equipo está cada uno. Los que son duda cuentan como que juegan.
-async function plantelNba({ lista }) {
+// NBA: quién está fuera hoy, quién acaba de salir de la lista de lesionados y en qué equipo está cada uno. Los que son duda cuentan como que juegan. También para sus jugadores (picks.mjs).
+export async function plantelNba({ lista }) {
   const enLista = lista.map((x) => x.id); const [{ rows: salidos }, { rows: plantilla }] = await Promise.all([q(`SELECT DISTINCT (x->>'id')::int AS id FROM historico_bajas h, jsonb_array_elements(h.lista) x WHERE h.deporte = 'nba' AND h.tomada_en > now() - interval '10 days' AND x->>'estado' = 'Out' AND (x->>'id')::int <> ALL($1)`, [enLista]), q('SELECT id, equipo_id FROM jugadores WHERE equipo_id IS NOT NULL')]);
   return { fuera: new Set(lista.filter((x) => x.fuera).map((x) => x.id)), vuelven: new Set(salidos.map((x) => x.id)), plantilla: new Map(plantilla.map((x) => [x.id, x.equipo_id])) };
 }

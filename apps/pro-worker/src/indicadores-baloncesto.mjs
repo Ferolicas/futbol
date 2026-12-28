@@ -70,9 +70,10 @@ export const sumar = (xs) => { const s = {}; for (const x of xs) for (const k in
 export const menos = (a, b) => { const s = {}; for (const k in a) s[k] = a[k] - (b[k] ?? 0); return s; };
 const vistas = (fotos, t) => fotos.filter((f) => f.t < t).map((f) => f.x);
 
-// Cuánto cambia cada mercado (tendencia.mjs) con todos los indicadores: { pts: 0,97, … }. pesos: los de ajustar(); sin ellos, solo los que forman el mercado.
-export function cambiosBaloncesto(deporte, historial, fotos = [], pesos = null) {
-  const base = cambios(MODELOS[deporte].jugador, historial.map(conParte)); if (!pesos || !historial.length) return base;
+// Cuánto cambia cada mercado con todos los indicadores: { pts: 0,97, … }. hoy: lo que se espera del jugador en el partido (jugadores-hoy.mjs); sin ello, la tendencia de lo que forma el mercado (tendencia.mjs). pesos: los de ajustar(), que se suman encima.
+const sobreSuMedia = (base, hoy, suMedia) => Object.fromEntries(Object.entries(base).map(([m, b]) => { const p = suMedia(m); return [m, Number.isFinite(hoy?.[m]) && p > 0 ? hoy[m] / p : b]; }));
+export function cambiosBaloncesto(deporte, historial, fotos = [], pesos = null, hoy = null) {
+  const base = sobreSuMedia(cambios(MODELOS[deporte].jugador, historial.map(conParte)), hoy, (m) => historial.reduce((s, h) => s + (h[m] ?? 0), 0) / historial.length); if (!pesos || !historial.length) return base;
   const c = historial.map(cuentas); const r = rasgos([sumar(c), ...TRAMOS.map((n) => sumar(c.slice(-n)))], vistas(fotos, Infinity), deporte);
   return Object.fromEntries(Object.entries(base).map(([m, b]) => [m, pesos[m] ? Math.max(0, b + r.reduce((a, x, i) => a + x * (pesos[m][NOMBRES[i >> 1]]?.[i & 1] ?? 0), 0)) : b]));
 }
@@ -85,13 +86,13 @@ export function resolver(A, b, castigo) { // Cholesky de (A + castigo·I)·w = b
   for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) { let s = L[i][j]; for (let k = 0; k < j; k++) s -= L[i][k] * L[j][k]; L[i][j] = i === j ? Math.sqrt(s) : s / L[j][j]; }
   const w = Float64Array.from(b); for (let i = 0; i < n; i++) { for (let k = 0; k < i; k++) w[i] -= L[i][k] * w[k]; w[i] /= L[i][i]; } for (let i = n - 1; i >= 0; i--) { for (let k = i + 1; k < n; k++) w[i] -= L[k][i] * w[k]; w[i] /= L[i][i]; } return w;
 }
-// Mide cuánto cuenta cada indicador en cada mercado con todos los partidos de la temporada. jugadores: [{ historial, fotos }]. Devuelve { casos, mercados: { pts: { pesos: { MIN: [últ. 5, últ. 10] }, error: { promedio, ultimos5, principales, todos } } } }; el error, en los partidos más recientes, sin haberlos visto.
-export function ajustar(deporte, jugadores) {
+// Mide cuánto cuenta cada indicador en cada mercado con todos los partidos de la temporada, sobre lo que ya se esperaba. jugadores: [{ id, historial, fotos }]. previas: Map 'partido|jugador' → lo que se esperaba en cada partido, sin haberlo visto (medidor, jugadores-hoy.mjs). Devuelve { casos, mercados: { pts: { pesos: { MIN: [últ. 5, últ. 10] }, error: { promedio, ultimos5, principales, todos } } } }; el error, en los partidos más recientes, sin haberlos visto.
+export function ajustar(deporte, jugadores, previas = null) {
   const ms = Object.keys(MODELOS[deporte].jugador.mercados); const casos = [];
-  for (const { historial: h, fotos = [] } of jugadores) {
+  for (const { id, historial: h, fotos = [] } of jugadores) {
     if (h.length <= MINIMO) continue; const c = h.map(cuentas); const ac = [{}]; for (const x of c) ac.push(sumar([ac.at(-1), x])); const conP = h.map(conParte);
     for (let i = MINIMO; i < h.length; i++) {
-      const base = cambios(MODELOS[deporte].jugador, conP.slice(0, i)); const x = rasgos([ac[i], ...TRAMOS.map((n) => menos(ac[i], ac[i - Math.min(n, i)]))], vistas(fotos, +new Date(h[i].inicio)), deporte); const prom = {}; const y = {}; const u5 = {};
+      const base = sobreSuMedia(cambios(MODELOS[deporte].jugador, conP.slice(0, i)), previas?.get(`${h[i].partido_id}|${id}`), (m) => ac[i][m] / i); const x = rasgos([ac[i], ...TRAMOS.map((n) => menos(ac[i], ac[i - Math.min(n, i)]))], vistas(fotos, +new Date(h[i].inicio)), deporte); const prom = {}; const y = {}; const u5 = {};
       for (const m of ms) { prom[m] = ac[i][m] / i; y[m] = h[i][m]; u5[m] = (ac[i][m] - ac[i - 5][m]) / 5; } casos.push({ t: +new Date(h[i].inicio), x, base, prom, y, u5 });
     }
   }

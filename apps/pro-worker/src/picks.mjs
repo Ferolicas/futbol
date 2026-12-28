@@ -2,8 +2,8 @@ import { q, pool } from './db.mjs';
 import { getJson } from './http.mjs';
 import { ESPN_WEB } from './config.mjs';
 import { liquidarEquipo, anularEquipo } from './equipos.mjs';
-import { generarEquipos } from './equipos-picks.mjs';
-import { COLUMNAS_CUARTOS, MERCADOS, cuartosSQL, lineasDe } from './nba-calculo.mjs';
+import { generarEquipos, plantelNba } from './equipos-picks.mjs';
+import { COLUMNAS_CUARTOS, MERCADOS, cuartosSQL, lineasDe, trozosDe } from './nba-calculo.mjs';
 import { JUGADORES, temporadaJugadores } from './nba-datos.mjs';
 import { buscarJugador } from './espn-deportes.mjs';
 import { conOU, guardarLineasCasa, lineasBet365, lineasCasa, lineasDK } from './ou.mjs';
@@ -68,14 +68,16 @@ const LINEAS_CASA = {
 };
 async function generar(partidoIds, bajas = null, { deporte = 'nba', corte = null } = {}) {
   const cfg = JUGADORES[deporte]; const { pre } = cfg;
-  const { rows: partidos } = await q(`SELECT id, local_id, visitante_id FROM ${pre}partidos WHERE id = ANY($1) AND estado = 'programado'`, [partidoIds]);
+  const { rows: partidos } = await q(`SELECT id, local_id, visitante_id, inicio, ${deporte === 'nba' ? 'false AS neutral' : 'neutral'} FROM ${pre}partidos WHERE id = ANY($1) AND estado = 'programado'`, [partidoIds]);
   if (!partidos.length) return 0;
-  const ids = partidos.map((p) => p.id); const { ultimo, jugadores, pesos } = await temporadaJugadores(deporte, corte);
+  const ids = partidos.map((p) => p.id); const { ultimo, jugadores, pesos, esperar } = await temporadaJugadores(deporte, corte);
   const casa = await LINEAS_CASA[deporte](ids, partidos, jugadores); const cuotas = new Map((await OFERTAS[deporte](ids, partidos, jugadores)).filter((r) => MERCADOS[r.mercado].binario || r.linea !== null)
     .map((r) => [`${r.partido_id}|${r.jugador_id}|${r.mercado}|${MERCADOS[r.mercado].binario ? 1 : Math.round(Number(r.linea))}`, r]));
-  const lineas = new Map(jugadores.map((j) => [j.id, lineasDe(j.historial, deporte, { fotos: j.fotos, pesos })]));
+  const lineas = new Map(jugadores.map((j) => [j.id, lineasDe(j.historial, deporte)])); const trozos = trozosDe(jugadores);
+  const esperado = esperar?.(cfg.bajas ? await plantelNba(bajas ?? await descargarBajas()) : null); // la NCAA no tiene lista de lesionados
+  const lineasHoy = (p, j) => { const local = j.equipo_id === p.local_id; return lineasDe(j.historial, deporte, { fotos: j.fotos, pesos, trozos, hoy: esperado?.({ jugador: j.id, equipo: j.equipo_id, rival: local ? p.visitante_id : p.local_id, inicio: p.inicio, pista: p.neutral ? 0.5 : local ? 1 : 0 }) ?? null }); };
   const juega = (j) => !bajas?.fuera.has(j.id) && (cfg.bajas || ultimo.get(j.equipo_id)?.jugaron.has(j.id));
-  const filas = partidos.flatMap((p) => jugadores.filter((j) => (j.equipo_id === p.local_id || j.equipo_id === p.visitante_id) && juega(j)).flatMap((j) => lineas.get(j.id).map(({ linea, ...l }) => {
+  const filas = partidos.flatMap((p) => jugadores.filter((j) => (j.equipo_id === p.local_id || j.equipo_id === p.visitante_id) && juega(j)).flatMap((j) => lineasHoy(p, j).map(({ linea, ...l }) => {
     const c = cuotas.get(`${p.id}|${j.id}|${l.mercado}|${l.escalon}`); return { partido_id: p.id, jugador_id: j.id, ...l, cuota_id: c?.id ?? null, cuota: c?.cuota ?? null, ...conOU(l, casa.get(`${p.id}|${j.id}|${l.mercado}`)) };
   })));
   const c = await pool.connect();

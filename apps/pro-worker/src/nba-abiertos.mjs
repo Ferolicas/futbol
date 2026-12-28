@@ -61,6 +61,18 @@ export function porPartido({ jugadas: p, contexto, calidad, posesiones: q, empar
 // Equipos de NBA y NCAA, partido a partido: su caja, los puntos en la pintura, de contraataque, tras pérdida y de segunda oportunidad. nombre propio ← columna del fichero.
 const CAJA_EQUIPO = { pts: 'team_score', fgm: 'field_goals_made', fga: 'field_goals_attempted', tpm: 'three_point_field_goals_made', tpa: 'three_point_field_goals_attempted', ftm: 'free_throws_made', fta: 'free_throws_attempted', oreb: 'offensive_rebounds', dreb: 'defensive_rebounds', ast: 'assists', stl: 'steals', blk: 'blocks', tov: 'total_turnovers', pf: 'fouls', pintura: 'points_in_paint', contra: 'fast_break_points', perdidas: 'turnover_points' };
 const CAJA_OPCIONAL = { segunda: 'sc_pts', segunda_t: 'sc_fga', ventaja: 'largest_lead', delante: 'lead_percentage' };
+// Lo que hizo cada jugador en cada partido: [{ partido, jugador, equipo, titular, x: { minutos, pts, … } }], y en la NBA los que se quedaron en el banquillo, con banquillo: true y sin x.
+const CAJA_JUGADOR = { minutos: 'minutes', pts: 'points', reb: 'rebounds', ast: 'assists', tpm: 'three_point_field_goals_made', stl: 'steals', blk: 'blocks', fga: 'field_goals_attempted', tpa: 'three_point_field_goals_attempted', fta: 'free_throws_attempted', tov: 'turnovers', pf: 'fouls', oreb: 'offensive_rebounds' };
+export const ficheroJugadores = (deporte, t) => [`${{ nba: 'espn_nba_player_boxscores', ncaab: 'espn_mens_college_basketball_player_boxscores' }[deporte]}/player_box_${t}.parquet`, ['game_id', 'athlete_id', 'team_id', 'starter', ...Object.values(CAJA_JUGADOR)], ['plus_minus', 'did_not_play', 'reason']]; // la NCAA no da el +/- ni por qué no jugó
+export const BANQUILLO = "COACH'S DECISION"; // por qué no jugó el que estaba y el entrenador no sacó, como lo dice ESPN
+export function jugadoresPartido(c) {
+  const r = []; const num = (v) => Number(v ?? 0) || 0;
+  for (let i = 0; i < c.n; i++) {
+    const quien = { partido: Number(c.game_id[i]), jugador: Number(c.athlete_id[i]), equipo: Number(c.team_id[i]) }; if (!(Number(c.minutes[i]) > 0)) { if (c.did_not_play?.[i] && c.reason?.[i] === BANQUILLO) r.push({ ...quien, banquillo: true }); continue; }
+    const x = Object.fromEntries(Object.entries(CAJA_JUGADOR).map(([k, col]) => [k, num(c[col][i])])); x.mas_menos = num(c.plus_minus?.[i]); r.push({ ...quien, titular: Boolean(c.starter[i]), x });
+  }
+  return r;
+}
 export const ficheroEquipos = (deporte, t) => [`${{ nba: 'espn_nba_team_boxscores', ncaab: 'espn_mens_college_basketball_team_boxscores' }[deporte]}/team_box_${t}.parquet`, ['game_id', 'team_id', 'season_type', 'game_date_time', ...Object.values(CAJA_EQUIPO)], Object.values(CAJA_OPCIONAL)];
 const correlacion = (a, b) => { const n = a.length; const [x, y] = [a, b].map((l) => l.reduce((s, z) => s + z, 0) / n); let [xy, xx, yy] = [0, 0, 0]; for (let i = 0; i < n; i++) { xy += (a[i] - x) * (b[i] - y); xx += (a[i] - x) ** 2; yy += (b[i] - y) ** 2; } return xy / Math.sqrt(xx * yy); };
 // Los puntos tras pérdida: en la NBA la fuente se los apunta al que perdió el balón y en NCAA al que los mete. No se da por hecho: se ve en los propios datos, porque suben con las pérdidas de uno o con las del otro.

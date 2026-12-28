@@ -2,6 +2,7 @@
 // 1) La fuerza y el tono de cada equipo, en el partido y en esa parte (seguir, rival.mjs). 2) Cada estadística que hace y que le hacen (puntos, tiros, triples, libres, rebotes, asistencias, robos, tapones, pérdidas…), ajustada por los rivales que ha tenido, en la temporada y en las últimas semanas,
 // y con ellas sus porcentajes (tiro, triple, libres), su ritmo y sus puntos por posesión. 3) Quién juega hoy, quién falta y quién vuelve, con todo lo que aporta cada uno. 4) La pista y el descanso.
 // Cuánto cuenta cada cosa se mide con todos los partidos desde la temporada 2020-21, siempre con lo que se sabía antes de cada uno, y se vuelve a medir cada día con los de la noche anterior. Lógica pura.
+import { seguirDisponibles } from './disponibles.mjs';
 import { EQUIPOS, puntosDe } from './equipos-calculo.mjs';
 import { SISTEMAS, dia, elQueMenos, resolverPlana, seguir } from './rival.mjs';
 
@@ -41,40 +42,34 @@ const porcentajes = (x, y) => { const pos = x[FGA] + 0.44 * x[FTA] + x[TOV] - x[
 
 // ───────── quién juega ─────────
 export const APORTA = ['minutos', 'pts', 'fga', 'tpa', 'fta', 'reb', 'ast', 'stl', 'blk', 'tov', 'mas_menos']; const J = APORTA.length;
-const JUGADOR = { minutos: 8, previos: 6, conocido: 3, vida: 55, freno: 5, ausente: 60, recientes: 5 }; // minutos de media para contar, partidos de la temporada anterior que cuentan en su media, partidos para conocerlo, días en los que uno pasa a contar la mitad, días sin verlo para dejar de contar con él, y últimos partidos del equipo en los que hay que haber estado para contar con él hoy
-// filas: quién jugó: [{ partido, jugador, equipo, v: [lo de APORTA] }]. Lo que hace falta de una temporada para empezar la siguiente.
+const JUGADOR = { minutos: 8, previos: 6, conocido: 3, vida: 55, freno: 5 }; // minutos de media para contar, partidos de la temporada anterior que cuentan en su media, partidos para conocerlo, días en los que uno pasa a contar la mitad, y partidos de lo de la temporada anterior al ver quién suele jugar
+// filas: quién jugó: [{ partido, jugador, equipo, v: [lo de APORTA] }], y quién se quedó en el banquillo, con banquillo: true y sin v. Lo que hace falta de una temporada para empezar la siguiente.
 export function resumenJugadores(todas, partidosLiga) {
-  const filas = todas.filter((f) => partidosLiga.has(f.partido)); const jugadores = {}; const parte = {}; const partidos = new Map(); const liga = Array(J).fill(0);
+  const filas = todas.filter((f) => !f.banquillo && partidosLiga.has(f.partido)); const jugadores = {}; const parte = {}; const partidos = new Map(); const liga = Array(J).fill(0);
   for (const f of filas) { const x = (jugadores[f.jugador] ??= [0, ...Array(J).fill(0)]); x[0]++; f.v.forEach((y, k) => { x[k + 1] += y; liga[k] += y; }); const k = `${f.jugador}|${f.equipo}`; parte[k] = (parte[k] ?? 0) + 1; (partidos.get(f.equipo) ?? partidos.set(f.equipo, new Set()).get(f.equipo)).add(f.partido); }
   return { jugadores, parte, equipos: Object.fromEntries([...partidos].map(([e, s]) => [e, s.size])), liga: liga.map((x) => x / Math.max(1, filas.length)) };
 }
-// Lo que cambia un equipo hoy por los que juegan y los que no: de cada jugador, (juega hoy − la parte de los últimos partidos en la que estuvo) × lo que hace de media. Así cuentan el que falta, el que vuelve y el que llega, y el que ya llevaba tiempo fuera no se resta dos veces.
-// Devuelve { antes: Map id → [local, visitante], de(equipo, d, juega) }; cada lado: [lo de APORTA, y otra vez solo con los que faltan].
+// Lo que cambia un equipo hoy por los que juegan y los que no: de cada jugador, (juega hoy, de 0 a 1 − la parte de los últimos partidos en la que estuvo) × lo que hace de media. Así cuentan el que falta, el que vuelve, el que llega y el que se ha ido, y el que ya llevaba tiempo fuera no se resta dos veces.
+// Devuelve { antes: Map id → [local, visitante], de(equipo, d, plantel) }; cada lado: [lo de APORTA, y otra vez solo con los que faltan].
 export function seguirJugadores({ juegos, filas }, previa, { seguido = true } = {}) {
-  const porPartido = Map.groupBy(filas, (f) => f.partido); const lleva = new Map(); const equipos = new Map(); const visto = new Map(); const antes = new Map();
+  const porPartido = Map.groupBy(filas, (f) => f.partido); const lleva = new Map(); const equipos = new Map(); const disponibles = seguirDisponibles(); const antes = new Map();
   const mediaDe = (id) => { const x = lleva.get(id); const a = previa?.jugadores[id]; const n = x?.n ?? 0; if (n + (a?.[0] ?? 0) < JUGADOR.conocido) return null; const base = a?.[0] >= 10 ? a.slice(1).map((v) => v / a[0]) : n ? x.v.map((v) => v / n) : previa.liga; return base.map((b, k) => ((x?.v[k] ?? 0) + JUGADOR.previos * b) / (n + JUGADOR.previos)); };
-  const lado = (equipo, d, ids, juega) => {
+  const lado = (equipo, d, ids) => {
     const suyos = equipos.get(equipo) ?? []; const r = Array(2 * J).fill(0);
-    for (const id of ids) {
+    for (const id of new Set([...ids, ...suyos.flatMap((g) => [...g.jug])])) {
       const m = mediaDe(id); if (!m || m[0] < JUGADOR.minutos) continue; let con = (JUGADOR.freno * (previa?.parte[`${id}|${equipo}`] ?? 0)) / (previa?.equipos[equipo] ?? 82); let todo = JUGADOR.freno; for (const g of suyos) { const w = 0.5 ** ((d - g.d) / JUGADOR.vida); todo += w; if (g.jug.has(id)) con += w; }
-      const y = (juega(id) ? 1 : 0) - con / todo; m.forEach((v, k) => { r[k] += y * v; if (y < 0) r[J + k] += y * v; });
+      const y = (ids.has(id) ? disponibles.saldra(id) : 0) - con / todo; m.forEach((v, k) => { r[k] += y * v; if (y < 0) r[J + k] += y * v; });
     }
     return r;
   };
-  const suyosDe = (equipo, d) => [...visto].filter(([, v]) => v.e === equipo && d - v.d <= JUGADOR.ausente).map(([id]) => id);
   for (const [d, hoy] of Map.groupBy(juegos, (j) => dia(j.inicio))) {
-    if (seguido) for (const j of hoy) { const f = porPartido.get(j.id); if (f) antes.set(j.id, j.equipos.map((e) => { const juegan = new Set(f.filter((x) => x.equipo === e).map((x) => x.jugador)); return lado(e, d, new Set([...juegan, ...suyosDe(e, d)]), (id) => juegan.has(id)); })); }
+    if (seguido) for (const j of hoy) { const f = porPartido.get(j.id); if (f) antes.set(j.id, j.equipos.map((e) => lado(e, d, new Set(f.filter((x) => x.equipo === e).map((x) => x.jugador))))); }
     for (const j of hoy) {
-      const f = porPartido.get(j.id) ?? []; for (const x of f) { const l = lleva.get(x.jugador) ?? { n: 0, v: Array(J).fill(0) }; l.n++; x.v.forEach((y, k) => { l.v[k] += y; }); lleva.set(x.jugador, l); visto.set(x.jugador, { e: x.equipo, d }); }
+      const todas = porPartido.get(j.id) ?? []; const f = todas.filter((x) => !x.banquillo); disponibles.apunta(d, todas); for (const x of f) { const l = lleva.get(x.jugador) ?? { n: 0, v: Array(J).fill(0) }; l.n++; x.v.forEach((y, k) => { l.v[k] += y; }); lleva.set(x.jugador, l); }
       for (const e of j.equipos) (equipos.get(e) ?? equipos.set(e, []).get(e)).push({ d, jug: new Set(f.filter((x) => x.equipo === e).map((x) => x.jugador)) });
     }
   }
-  // hoy: { fuera: Set, vuelven: Set, plantilla: Map jugador → equipo }. Se cuenta con los que han jugado alguno de los últimos partidos del equipo, los que acaban de salir de la lista de lesionados y los recién llegados, menos los que están fuera.
-  const deHoy = (equipo, d, { fuera = new Set(), vuelven = new Set(), plantilla = new Map() } = {}) => {
-    const recientes = (equipos.get(equipo) ?? []).slice(-JUGADOR.recientes); const nuevos = [...plantilla].filter(([id, e]) => e === equipo && visto.has(id) && visto.get(id).e !== equipo && d - visto.get(id).d <= JUGADOR.ausente).map(([id]) => id); const ids = new Set([...suyosDe(equipo, d), ...nuevos]);
-    return lado(equipo, d, ids, (id) => !fuera.has(id) && (!plantilla.has(id) || plantilla.get(id) === equipo) && (!recientes.length || nuevos.includes(id) || vuelven.has(id) || recientes.some((g) => g.jug.has(id))));
-  };
-  return { antes, de: deHoy };
+  return { antes, de: (equipo, d, plantel) => lado(equipo, d, disponibles.hoy(equipo, d, plantel)) };
 }
 
 // ───────── del partido a sus rasgos ─────────

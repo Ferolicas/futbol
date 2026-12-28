@@ -64,12 +64,17 @@ export function lineaFija(mercado, promedio, deporte = 'nba') {
   const linea = lista.findLast((n) => promedio >= n) ?? null; return linea !== null && MERCADOS[mercado].binario ? 1 : linea;
 }
 // Todas las líneas de un jugador: [{ mercado, linea, escalon, de, cumplidos, racha_max, racha_fallo, racha, promedio, ahora }] (lineaDeValores). escalon: lo que tiene que hacer para cumplirla. Un partido sin jugada a jugada (con_partes) no cuenta en los cuartos ni en las mitades.
-// fotos y pesos: para la tendencia con todos los indicadores (temporadaJugadores).
-export function lineasDe(historial, deporte = 'nba', { fotos = [], pesos = null } = {}) {
-  const conPartes = historial.filter((h) => h.con_partes); const cambio = cambiosBaloncesto(deporte, historial, fotos, pesos);
+// fotos y pesos: para la tendencia con todos los indicadores (temporadaJugadores). hoy: lo que se espera de él en el partido (jugadores-hoy.mjs), que manda en el `ahora`. trozos: qué parte de lo que hace un jugador cae en cada cuarto o mitad (trozosDe).
+const FIAR = 40; // partidos para fiarse de su propio reparto por cuartos y mitades: en pocos partidos es sobre todo azar
+export function trozosDe(jugadores) {
+  const suma = {}; for (const { historial } of jugadores) for (const h of historial) if (h.con_partes) for (const e of ['pts', 'reb', 'ast']) { suma[e] = (suma[e] ?? 0) + MERCADOS[e].valor(h); for (const p of Object.keys(PARTES)) suma[p + e] = (suma[p + e] ?? 0) + MERCADOS[p + e].valor(h); }
+  return Object.fromEntries(Object.keys(partes).map((m) => [m, suma[MERCADOS[m].de[0]] > 0 ? suma[m] / suma[MERCADOS[m].de[0]] : null]));
+}
+export function lineasDe(historial, deporte = 'nba', { fotos = [], pesos = null, hoy = null, trozos = null } = {}) {
+  const conPartes = historial.filter((h) => h.con_partes); const cambio = cambiosBaloncesto(deporte, historial, fotos, pesos, hoy); const suya = (k) => media(serie(k, historial));
   return Object.keys(ESCALONES[deporte]).flatMap((mercado) => {
     const { parte, binario, de } = MERCADOS[mercado]; const x = serie(mercado, parte ? conPartes : historial); if (!x.length) return [];
-    const ahora = binario ? null : parte ? media(x) * cambio[de[0]] : de.reduce((a, k) => a + media(serie(k, historial)) * cambio[k], 0); // en los cuartos y las mitades, lo que cambia en el partido entero
+    const ahora = binario ? null : (parte ? (trozos?.[mercado] ? (media(x) * x.length + FIAR * suya(de[0]) * trozos[mercado]) / (x.length + FIAR) : media(x)) * cambio[de[0]] : de.reduce((a, k) => a + suya(k) * cambio[k], 0)); // en los cuartos y las mitades, lo que cambia en el partido entero
     const l = lineaDeValores(x, (promedio) => lineaFija(mercado, promedio, deporte), ahora);
     return l ? [{ mercado, escalon: Math.ceil(l.linea), ...l }] : [];
   });

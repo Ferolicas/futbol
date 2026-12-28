@@ -6,6 +6,7 @@ import { hoyMlb } from './beisbol-abiertos.mjs';
 import { hoyUniversitario } from './beisbol-universitario.mjs';
 import { hoyNcaah, hoyNhl } from './hockey-abiertos.mjs';
 import { CALCULO, CRUCES, pronosticarCruces } from './cruces.mjs';
+import { BANQUILLO } from './nba-abiertos.mjs';
 import { APORTA, pronosticarNba } from './nba-hoy.mjs';
 import { pronosticar } from './rival.mjs';
 
@@ -26,6 +27,13 @@ export async function totalesDe(deporte, temporada) {
 
 // Lo que se espera hoy en un partido, contando el rival (nba-hoy.mjs en la NBA, rival.mjs en la NCAA y cruces.mjs en los demás), con todos los partidos terminados de la temporada. null si aún no se ha medido cuánto cuenta cada cosa. Se guarda hasta que acabe otro partido, cambie el día o se vuelva a medir.
 const pronosticos = new Map();
+// Los partidos terminados de una temporada, por orden, con lo que se hizo en cada periodo, y lo que hizo cada equipo: { juegos, datos: Map 'partido|equipo' → sus estadísticas, cajas: lo mismo con las del rival }.
+export async function jugadosDe(deporte, temporada, corte = null) {
+  const t = tablasDe(deporte); const [{ rows: partidos }, { rows: filas }, { rows: hechos }] = await Promise.all([q(`SELECT id, inicio, local_id, visitante_id, puntos_local, puntos_visitante, ${deporte === 'nba' ? 'false AS neutral' : 'neutral'} FROM ${t.partidos} p WHERE ${t.suyo('p')} AND p.estado = 'final' AND p.temporada = $1 AND ($2::timestamptz IS NULL OR p.inicio < $2)`, [temporada, corte]),
+    q(`SELECT c.partido_id, c.equipo_id, c.periodo, c.puntos FROM ${t.periodos} c JOIN ${t.partidos} p ON p.id = c.partido_id AND ${t.suyo('p')} WHERE ${t.suyo('c')} AND p.estado = 'final' AND p.temporada = $1`, [temporada]), q(`SELECT x.partido_id, x.equipo_id, x.datos FROM equipo_partido x JOIN ${t.partidos} p ON p.id = x.partido_id AND ${t.suyo('p')} AND p.estado = 'final' AND p.temporada = $2 WHERE x.deporte = $1`, [deporte, temporada])]);
+  const neutral = new Map(partidos.map((p) => [p.id, p.neutral])); const juegos = juegosDe(partidos, filas, EQUIPOS[deporte]).map((j) => ({ ...j, neutral: neutral.get(j.id) })); const datos = new Map(hechos.map((h) => [`${h.partido_id}|${h.equipo_id}`, h.datos]));
+  return { juegos, datos, cajas: juegos.flatMap((j) => { const d = j.equipos.map((x) => datos.get(`${j.id}|${x}`)); return d.every(Boolean) ? [0, 1].map((k) => ({ partido: j.id, equipo: j.equipos[k], inicio: j.inicio, e: d[k], r: d[1 - k] })) : []; }) };
+}
 // Lo que cambia ese día en cada deporte: quién sale, los que faltan, el descanso, el estadio… p: { equipos, inicio, anteriores, neutral, abridores, qb, bajas }.
 const HOY = { nfl: (x, p) => hoyAmericano('nfl', x, p), ncaaf: (x, p) => hoyAmericano('ncaaf', x, p), mlb: hoyMlb, ncaabe: hoyUniversitario, nhl: hoyNhl, ncaah: (_, p) => hoyNcaah(p) };
 export const CON_RIVAL = new Set(['nba', 'ncaab', ...Object.keys(CRUCES)]);
@@ -33,15 +41,12 @@ export async function pronosticoDe(deporte, temporada) {
   const t = tablasDe(deporte); if (!CON_RIVAL.has(deporte)) return null; const { rows: [m] } = await q('SELECT creado, mercados FROM tendencia_pesos WHERE deporte = $1', [`${deporte}-rival`]); if (!m || (t.dep && m.mercados.calculo !== CALCULO)) return null;
   const { rows: [n] } = await q(`SELECT count(*)::int AS n, max(finalizado_en) AS fin, (SELECT count(*)::int FROM equipo_partido WHERE deporte = $2) AS cajas FROM ${t.partidos} p WHERE ${t.suyo('p')} AND p.estado = 'final' AND p.temporada = $1`, [temporada, deporte]);
   const clave = [temporada, +m.creado, n.n, +(n.fin ?? 0), n.cajas, new Date().toISOString().slice(0, 10)].join('|'); if (pronosticos.get(deporte)?.clave === clave) return pronosticos.get(deporte).de;
-  const [{ rows: partidos }, { rows: filas }, { rows: hechos }] = await Promise.all([q(`SELECT id, inicio, local_id, visitante_id, puntos_local, puntos_visitante, ${deporte === 'nba' ? 'false AS neutral' : 'neutral'} FROM ${t.partidos} p WHERE ${t.suyo('p')} AND p.estado = 'final' AND p.temporada = $1`, [temporada]),
-    q(`SELECT c.partido_id, c.equipo_id, c.periodo, c.puntos FROM ${t.periodos} c JOIN ${t.partidos} p ON p.id = c.partido_id AND ${t.suyo('p')} WHERE ${t.suyo('c')} AND p.estado = 'final' AND p.temporada = $1`, [temporada]), q(`SELECT x.partido_id, x.equipo_id, x.datos FROM equipo_partido x JOIN ${t.partidos} p ON p.id = x.partido_id AND ${t.suyo('p')} AND p.estado = 'final' AND p.temporada = $2 WHERE x.deporte = $1`, [deporte, temporada])]);
-  const neutral = new Map(partidos.map((p) => [p.id, p.neutral])); const juegos = juegosDe(partidos, filas, EQUIPOS[deporte]).map((j) => ({ ...j, neutral: neutral.get(j.id) })); const datos = new Map(hechos.map((h) => [`${h.partido_id}|${h.equipo_id}`, h.datos]));
+  const { juegos, datos, cajas } = await jugadosDe(deporte, temporada);
   if (t.dep) {
     const ultimo = new Map(); for (const j of juegos) for (const e of j.equipos) ultimo.set(e, j.inicio); const cruce = pronosticarCruces(deporte, m.mercados, { juegos, datos });
     const de = (p) => { const inicio = new Date(p.inicio).getTime(); const equipos = [p.local, p.visitante]; return cruce({ ...p, hoy: HOY[deporte](m.mercados.extra, { ...p, equipos, inicio, anteriores: equipos.map((e) => ultimo.get(e)) }) }); }; pronosticos.set(deporte, { clave, de }); return de;
   }
-  const cajas = juegos.flatMap((j) => { const d = j.equipos.map((x) => datos.get(`${j.id}|${x}`)); return d.every(Boolean) ? [0, 1].map((k) => ({ partido: j.id, equipo: j.equipos[k], inicio: j.inicio, e: d[k], r: d[1 - k] })) : []; });
-  let de; if (m.mercados.nba) { const { rows } = await q(`SELECT jp.partido_id, jp.jugador_id, jp.equipo_id, ${APORTA.map((k) => `COALESCE(jp.${k}, 0)::float8 AS ${k}`).join(', ')} FROM jugador_partido jp JOIN partidos p ON p.id = jp.partido_id WHERE p.estado = 'final' AND p.temporada = $1 AND jp.minutos > 0`, [temporada]); de = pronosticarNba(m.mercados, { juegos, cajas, filas: rows.map((r) => ({ partido: r.partido_id, jugador: r.jugador_id, equipo: r.equipo_id, v: APORTA.map((k) => r[k]) })) }); } else de = pronosticar(deporte, m.mercados, { juegos, cajas });
+  let de; if (m.mercados.nba) { const { rows } = await q(`SELECT jp.partido_id, jp.jugador_id, jp.equipo_id, jp.minutos > 0 AS jugo, ${APORTA.map((k) => `COALESCE(jp.${k}, 0)::float8 AS ${k}`).join(', ')} FROM jugador_partido jp JOIN partidos p ON p.id = jp.partido_id WHERE p.estado = 'final' AND p.temporada = $1 AND (jp.minutos > 0 OR jp.motivo_no_juega = $2)`, [temporada, BANQUILLO]); de = pronosticarNba(m.mercados, { juegos, cajas, filas: rows.map((r) => ({ partido: r.partido_id, jugador: r.jugador_id, equipo: r.equipo_id, ...(r.jugo ? { v: APORTA.map((k) => r[k]) } : { banquillo: true }) })) }); } else de = pronosticar(deporte, m.mercados, { juegos, cajas });
   pronosticos.set(deporte, { clave, de }); return de;
 }
 // Guarda lo que hizo cada equipo. filas: [{ partido_id, equipo_id, datos }]. Lo que ya había y no viene ahora se queda.
