@@ -50,7 +50,9 @@ test('hockey: cada jugada va a quien la hace', () => {
   assert.deepEqual([uno.goles, uno.puntos, uno.tiros, uno.intentos, uno.taponados, uno.primer_gol, uno.goles_sup, uno.puntos_sup, uno.marca, uno.marca2, uno.provocados], [1, 1, 2, 3, 1, 1, 1, 1, 1, 0, 1]); assert.deepEqual([dos.goles, dos.asistencias, dos.gol_victoria, dos.gol_prorroga, dos.saques_ganados], [1, 1, 1, 1, 1]);
   assert.deepEqual([portero.paradas, portero.encajados, portero.tiros_contra, portero.encajados_sup, portero.pierde_prorroga, portero.a_cero], [1, 2, 3, 1, 1, 0]); assert.equal(local.find((f) => f.id === 3).puesto, 'D'); assert.equal(de(visita, 12).bloqueos, 1);
 });
-test('líneas: con lo de hoy manda lo que se espera; quien no lo ha hecho nunca no la tiene; los de sí o no, si hoy es lo normal', () => {
+test('líneas: con lo de hoy manda lo que se espera; quien no lo ha hecho nunca no la tiene; el gol, si hoy llega al 85 %', () => {
   const s = [3, 4, 5, 4].map((tiros) => ({ pista: 18, goles: 1, asist: 0, tiros, bloqueos: 0, golpes: 0, pp: 0 })); const l = (hoy) => Object.fromEntries(lineasEspn('nhl', s, new Proxy({}, { get: () => 1 }), hoy).map((x) => [x.mercado, x]));
-  const a = l({ tiros: 2.7, bloqueos: 1.4, gol: 0.4 }); assert.deepEqual([a.tiros.linea, a.tiros.ahora, a.tiros.promedio], [2.5, 2.7, 4]); assert.equal(a.bloqueos, undefined); assert.equal(a.gol, undefined); assert.ok(l({ gol: 0.6 }).gol); assert.ok(l(null).gol); assert.equal(l(null).tiros.ahora, 4);
+  const a = l({ tiros: 2.7, bloqueos: 1.4, gol: 0.4 }); assert.deepEqual([a.tiros.linea, a.tiros.ahora, a.tiros.promedio], [2.5, 2.7, 4]); assert.equal(a.bloqueos, undefined); assert.equal(a.gol, undefined); assert.equal(l({ gol: 0.84 }).gol, undefined); assert.ok(l({ gol: 0.85 }).gol); assert.ok(l(null).gol);
+  const td = (marca, hoy = null) => lineasEspn('nfl', marca.map((tds) => ({ inicio: 1, tds })), new Proxy({}, { get: () => 1 }), hoy).map((x) => x.mercado).filter((m) => m.startsWith('td')); const veces = (si, de) => Array.from({ length: de }, (_, i) => +(i < si));
+  assert.deepEqual([td(veces(16, 20)), td(veces(17, 20)), td(veces(17, 20), { td: 0.8, td2: 0.1 }), td(veces(2, 20), { td: 0.9, td2: 0.84 }), td(veces(2, 20), { td: 0.95, td2: 0.86 })], [[], ['td'], [], ['td'], ['td', 'td2']]); assert.equal(l(null).tiros.ahora, 4);
 });

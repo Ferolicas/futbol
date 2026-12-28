@@ -27,5 +27,5 @@ export function lineaDeValores(x, lineaDe, ahora) {
 export function lineaDeHoy(x, ahora, { desde = 0.5, margen = false } = {}) {
   if (!x.length || !Number.isFinite(ahora)) return null; const hoy = decimal(ahora); if (!margen && (hoy < 0.5 || !(media(x) > 0) || Math.max(media(x), hoy) < desde)) return null; return lineaDeValores(x, () => medioPunto(hoy), hoy);
 }
-// Los mercados de sí o no: solo tienen línea si lo ha hecho en la mitad de sus partidos o más.
-export const siONo = (promedio) => (promedio >= 0.5 ? 1 : null);
+// Los mercados de sí o no: solo tienen línea si llegan a su mínimo (0.85: un 85 % de las veces); si no lleva uno puesto, la mitad.
+export const siONo = (minimo = 0.5) => (promedio) => (promedio >= minimo ? 1 : null);

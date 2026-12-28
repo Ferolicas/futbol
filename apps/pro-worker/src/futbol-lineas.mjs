@@ -23,8 +23,8 @@ const deLado = (vistas, l) => cambios(MODELOS.futbol.equipo, vistas.map((d) => (
 export const MERCADOS_NUMERO = [...DEL_EQUIPO, ...DEL_PARTIDO, ...HANDICAP];
 // Los de sí o no: la selección, escrita desde el equipo (Home: él).
 export const MERCADOS_SI_NO = [[8, 'Yes'], [34, 'Yes'], [35, 'Yes'], [59, 'Yes'], [49, 'o/yes 2.5'], ...[24].map((id) => [id, 'Home/Yes']), ...[1, 13, 3, 32, 39, 48, 14, 15, 55, 176, 340, 250, 99, 100, 222].map((id) => [id, 'Home'])];
-// Solo salen si hoy se cumplen con un 75 % o más (regla del dueño). «Ambos marcan», que nunca llega, sale cuando es más probable que sí que que no.
-const MINIMO = 0.75; const AMBOS_MARCAN = new Set([8, 34, 35, 49]); export const minimoSiNo = (id) => (AMBOS_MARCAN.has(id) ? 0.5 : MINIMO);
+// Solo salen si hoy se cumplen con un 75 % o más (regla del dueño); los de «ambos marcan», con un 65 % o más.
+const MINIMO = 0.75; const AMBOS_MARCAN = new Set([8, 34, 35, 49]); export const minimoSiNo = (id) => (AMBOS_MARCAN.has(id) ? 0.65 : MINIMO);
 const siSale = (id, hoy) => (promedio) => (hoy || promedio >= minimoSiNo(id) ? 1 : null); // donde no hay cálculo de hoy, según lo que lleva hecho
 const conSigno = (n) => (n >= 0 ? `+${n}` : `${n}`);
 

@@ -46,9 +46,9 @@ export const nivel = (x) => ({ mu: tramos(x).reduce((s, v, i) => s + PESOS[i] * 
 
 // ───────── líneas ─────────
 // En cada mercado, el ,5 que queda justo debajo de lo que se espera de él hoy (lineaDeHoy): 26,3 → 25,5, que se cumple con 26. Debajo se enseña su promedio.
-// Desde cuánto sale cada mercado (los mínimos que puso el dueño): basta con que llegue su promedio de la temporada o lo que se espera de él hoy. Los de sí o no, si lo ha hecho en la mitad de sus partidos o más.
+// Desde cuánto sale cada mercado (los mínimos que puso el dueño): basta con que llegue su promedio de la temporada o lo que se espera de él hoy. Los de sí o no, según en qué parte de sus partidos lo ha hecho: el doble-doble, en el 85 % o más.
 const por = (partes, mercado, desde) => Object.fromEntries(partes.map((p) => [p + mercado, desde])); const CUARTOS = ['q1', 'q2', 'q3', 'q4']; const MITADES = ['h1', 'h2'];
-const PARTIDO = { pts: 5, reb: 1, ast: 2, tpm: 1, stl: 1, blk: 1 }; const POR_MITADES = { ...por(MITADES, 'pts', 1.5), ...por(MITADES, 'reb', 1), ...por(MITADES, 'ast', 1.5) }; const SI_O_NO = { dd: 0.5, td: 0.5 };
+const PARTIDO = { pts: 5, reb: 1, ast: 2, tpm: 1, stl: 1, blk: 1 }; const POR_MITADES = { ...por(MITADES, 'pts', 1.5), ...por(MITADES, 'reb', 1), ...por(MITADES, 'ast', 1.5) }; const SI_O_NO = { dd: 0.85, td: 0.5 };
 export const DESDE = {
   nba: { ...PARTIDO, sb: 1, pra: 5, pr: 5, pa: 5, ar: 5, ...por(CUARTOS, 'pts', 1.5), ...por(CUARTOS, 'reb', 1), ...por(CUARTOS, 'ast', 1), ...POR_MITADES, ...SI_O_NO },
   ncaab: { ...PARTIDO, pra: 1, ...POR_MITADES, ...SI_O_NO }, // sin cuartos (se juega a dos mitades) y con el PRA como único combinado
@@ -65,7 +65,7 @@ export function lineasDe(historial, deporte = 'nba', { fotos = [], pesos = null,
   return Object.keys(DESDE[deporte]).flatMap((mercado) => {
     const { parte, binario, de } = MERCADOS[mercado]; const x = serie(mercado, parte ? conPartes : historial); if (!x.length) return [];
     const ahora = binario ? null : (parte ? (trozos?.[mercado] ? (media(x) * x.length + FIAR * suya(de[0]) * trozos[mercado]) / (x.length + FIAR) : media(x)) * cambio[de[0]] : de.reduce((a, k) => a + suya(k) * cambio[k], 0)); // en los cuartos y las mitades, lo que cambia en el partido entero
-    const l = binario ? lineaDeValores(x, siONo, null) : lineaDeHoy(x, ahora, { desde: DESDE[deporte][mercado] });
+    const l = binario ? lineaDeValores(x, siONo(DESDE[deporte][mercado]), null) : lineaDeHoy(x, ahora, { desde: DESDE[deporte][mercado] });
     return l ? [{ mercado, escalon: Math.ceil(l.linea), ...l }] : [];
   });
 }
