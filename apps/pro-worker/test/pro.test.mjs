@@ -43,10 +43,12 @@ test('caja de puntuación: DNP y jugadores con minutos', () => {
   const sm = { boxscore: { players: [{ team: { id: '5' }, statistics: [{ labels: ['MIN', 'PTS', 'FG', '3PT', 'FT', 'REB', 'AST', 'TO', 'STL', 'BLK', 'OREB', 'DREB', 'PF', '+/-'], athletes: [
     { athlete: { id: '1', displayName: 'Uno' }, starter: true, didNotPlay: false, stats: ['30', '20', '8-15', '2-5', '2-2', '5', '4', '1', '1', '0', '1', '4', '2', '+7'] },
     { athlete: { id: '2', displayName: 'Dos' }, starter: false, didNotPlay: true, reason: 'COACH\'S DECISION', stats: [] },
+    { athlete: { displayName: 'Aún Sin Número' }, starter: false, didNotPlay: false, stats: ['3', '0', '0-1', '0-0', '0-0', '0', '0', '0', '0', '0', '0', '0', '0', '0'] },
   ] }] }] } };
   const f = parsearCaja(sm);
   assert.equal(f[0].jugo, true); assert.equal(f[0].pts, 20); assert.equal(f[0].tpm, 2); assert.equal(f[0].mas_menos, 7);
   assert.equal(f[1].jugo, false); assert.equal(f[1].minutos, 0);
+  assert.equal(f.length, 2, 'quien llega sin número no impide guardar a los demás');
 });
 test('cuotas DraftKings y Bet365 → filas', () => {
   const it = { athlete: { $ref: 'http://x/athletes/6583?lang=en' }, type: { name: 'Points Milestones' }, odds: { decimal: { value: '1.12' }, american: { value: '-800' } }, current: { target: { value: 15 } }, lastUpdated: '2026-12-18T04:54Z' };

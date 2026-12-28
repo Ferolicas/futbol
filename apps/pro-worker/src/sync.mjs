@@ -80,6 +80,7 @@ export function parsearCaja(sm) {
     if (!bloque) continue;
     const idx = Object.fromEntries(bloque.labels.map((l, i) => [l, i]));
     for (const a of bloque.athletes || []) {
+      if (!(Number(a.athlete?.id) > 0)) continue; // en directo, ESPN a veces aún no ha dicho quién es
       const s = a.stats || [];
       const get = (k) => (idx[k] === undefined ? undefined : s[idx[k]]);
       const minutos = a.didNotPlay || !s.length ? 0 : entero(get('MIN'));

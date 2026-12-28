@@ -2,6 +2,7 @@
 // Jugadores: una línea en cada mercado, la que queda justo debajo de lo que se espera de él hoy (lineasEspn).
 import { lineaDeHoy, lineaDeValores, media, siONo } from './lineas-fijas.js';
 
+const conId = (a) => Number(a.athlete?.id) > 0; // en directo, ESPN a veces aún no ha dicho quién es
 const ent = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : 0; };
 const reloj = (v) => { const [m, s] = String(v ?? '0:00').split(':').map(Number); return (m || 0) + (s || 0) / 60; };
 const tabla = (bloque, a) => Object.fromEntries((bloque.keys || []).map((k, i) => [k, a.stats?.[i]]));
@@ -12,7 +13,7 @@ function cajaNhl(sm) {
   for (const p of sm.plays || []) if (p.scoringPlay && p.strength?.text === 'Power Play' && p.period?.number < 5) for (const x of p.participants || []) if (['scorer', 'assister'].includes(x.type)) pp.set(Number(x.athlete.id), (pp.get(Number(x.athlete.id)) || 0) + 1);
   const filas = [];
   for (const eq of sm.boxscore?.players || []) for (const b of eq.statistics || []) for (const a of b.athletes || []) {
-    const s = tabla(b, a); const id = Number(a.athlete.id); const min = reloj(s.timeOnIce); if (!(min > 0)) continue;
+    if (!conId(a)) continue; const s = tabla(b, a); const id = Number(a.athlete.id); const min = reloj(s.timeOnIce); if (!(min > 0)) continue;
     const portero = b.name === 'goalies';
     filas.push({
       jugador_id: id, nombre: a.athlete.displayName, equipo_id: Number(eq.team.id), titular: !!a.starter,
@@ -33,7 +34,7 @@ function cajaMlb(sm) {
   const robos = new Map(); for (const r of sm.rosters || []) for (const x of r.roster || []) { const s = (x.stats || []).find((y) => y.name === 'stolenBases'); if (s) robos.set(Number(x.athlete.id), ent(s.value)); }
   const porJugador = new Map(); const abrio = new Set(); // los lanzadores salen en el orden en que lanzan: el primero de cada equipo es el que abre
   for (const eq of sm.boxscore?.players || []) for (const b of eq.statistics || []) for (const a of b.athletes || []) {
-    if (!a.stats?.length) continue; const s = tabla(b, a); const id = Number(a.athlete.id);
+    if (!a.stats?.length || !conId(a)) continue; const s = tabla(b, a); const id = Number(a.athlete.id);
     const f = porJugador.get(id) || porJugador.set(id, { jugador_id: id, nombre: a.athlete.displayName, equipo_id: Number(eq.team.id), titular: !!a.starter, stats: {} }).get(id);
     if (s['fullInnings.partInnings'] !== undefined) {
       const [ent1, parte] = String(s['fullInnings.partInnings']).split('.'); if (!abrio.has(eq.team.id)) { abrio.add(eq.team.id); f.stats.abre = ent(ent1) * 3 + ent(parte); }
@@ -54,7 +55,7 @@ function cajaAmericano(sm, extras) {
   const m = new Map(); const plantilla = new Map((extras?.plantilla || []).map((x) => [x.id, x]));
   const de = (id, nombre, equipo_id, corto = false) => m.get(id) || m.set(id, { jugador_id: id, nombre, equipo_id, corto, titular: !!plantilla.get(id)?.titular, stats: { inicio: plantilla.get(id)?.titular ? 1 : 0, acarreos: 0, recepciones: 0, recepcion_larga: 0, tds: 0, asistidas: 0 } }).get(id);
   for (const eq of sm.boxscore?.players || []) for (const b of eq.statistics || []) for (const a of b.athletes || []) {
-    if (!a.stats?.length) continue; const s = tabla(b, a); const f = de(Number(a.athlete.id), a.athlete.displayName, Number(eq.team.id)).stats; const id = Number(a.athlete.id);
+    if (!a.stats?.length || !conId(a)) continue; const s = tabla(b, a); const f = de(Number(a.athlete.id), a.athlete.displayName, Number(eq.team.id)).stats; const id = Number(a.athlete.id);
     if (b.name === 'passing') { const [c, i] = String(s['completions/passingAttempts']).split('/').map(ent); Object.assign(f, { pases: i, completados: c, interceptados: ent(s.interceptions) }); if (extras?.pases.has(id)) f.pase_largo = extras.pases.get(id); }
     if (b.name === 'rushing') { f.acarreos = ent(s.rushingAttempts); f.tds += ent(s.rushingTouchdowns); }
     if (b.name === 'receiving') { f.recepciones = ent(s.receptions); f.recepcion_larga = ent(s.longReception); f.tds += ent(s.receivingTouchdowns); }
