@@ -1,0 +1,9 @@
+name: cfanalisis
+
+# Los tests no se despliegan: son aserciones sobre el texto del código fuente
+# (assert.match(fuente, /https:\/\/cfanalisis\.com\/…/)). CodeQL interpreta esas
+# expresiones regulares como validadores de URL sin anclar y abre una alerta
+# «high» por cada una, que no describe ningún riesgo real. El código de la
+# aplicación, del worker, de la app móvil y de scripts/ se sigue analizando.
+paths-ignore:
+  - tests

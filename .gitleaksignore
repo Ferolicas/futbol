@@ -1,0 +1,9 @@
+# Falsos positivos verificados del escaneo de historial (gitleaks).
+# Cada línea es la huella archivo:regla:línea, de modo que cualquier
+# hallazgo NUEVO sigue haciendo fallar el job «Secret history scan».
+
+# Clave publicable de Stripe (pk_live_): es pública por diseño, va en el cliente.
+apps/cfanalisis-mobile/eas.json:generic-api-key:7
+
+# Identificador `_key` de un bloque dentro del bundle de Sanity Studio.
+dist/static/pane2-DSk7551I.js:generic-api-key:1406

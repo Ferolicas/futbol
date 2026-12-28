@@ -1,0 +1,191 @@
+name: Deploy to VPS
+
+permissions:
+  contents: read
+
+# Despliega la web (Next.js) y el motor PRO (apps/pro-worker) en el VPS según los
+# archivos que cambiaron en el commit.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  # Si dos commits llegan a la vez, encolar — NO ejecutar en paralelo
+  # (race condition en git pull + npm install).
+  group: deploy-vps
+  cancel-in-progress: false
+
+jobs:
+  quality:
+    name: Tests, types, audit and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CI: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
+      DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+      DATABASE_SSL: 'false'
+      AUTH_JWT_SECRET: ci-only-secret-ci-only-secret-ci-only-secret
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install web dependencies
+        run: npm ci
+      - name: Audit web runtime dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Run web tests
+        run: npm test
+      - name: Build web
+        run: npm run build
+      - name: Run PRO worker tests
+        run: node --test apps/pro-worker/test/*.test.mjs
+
+  deploy:
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Deploy to VPS
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: root
+          key: ${{ secrets.VPS_SSH_KEY }}
+          # Subimos timeout porque next build con ~1392 deps puede tardar
+          # 2-3 min, mas npm install otros 1-2 min. 10 min de margen.
+          command_timeout: 10m
+          script: |
+            set -e
+
+            cd /apps/futbol
+
+            # Diff de commits para decidir qué rebuildear
+            BEFORE=$(git rev-parse HEAD 2>/dev/null || echo "")
+
+            # Pull strategy: si hay cambios locales no commiteados (tipicamente
+            # package-lock.json regenerado por npm install manual), los
+            # descartamos PORQUE el deploy va a regenerar todo igualmente. Si
+            # quieres preservar cambios de develop en VPS, no los hagas en
+            # /apps/futbol — usa una copia separada.
+            #
+            # 1. Descarta cambios sin commitear en archivos rastreados.
+            # 2. Fetch + reset --hard a origin/main. Sobreescribe cualquier
+            #    commit local no pusheado (raro pero posible si testeas en VPS).
+            git fetch origin main
+            git reset --hard origin/main
+
+            AFTER=$(git rev-parse HEAD)
+
+            if [ "$BEFORE" = "$AFTER" ]; then
+              echo "No new commits — nothing to deploy"
+              # NOTA: NO salimos aquí. Aunque no haya commits nuevos, dejamos que
+              # corra la guardia de public/ del final (self-heal). Es idempotente
+              # y barata, y protege si public quedó dañado por cualquier motivo.
+              CHANGED=""
+            else
+              CHANGED=$(git diff --name-only "$BEFORE" "$AFTER")
+            fi
+            echo "=== Changed files ==="
+            echo "$CHANGED"
+            echo "====================="
+
+            # ─────────────────────────────────────────────────────────────
+            # FRONTEND: rebuild Next.js
+            # ─────────────────────────────────────────────────────────────
+            WEB_RE='^(app/|components/|lib/|proxy\.js|next\.config\.|package\.json|package-lock\.json|public/|jsconfig\.json|scripts/vps/(deploy-web\.sh|check-web-release\.cjs)|\.github/workflows/deploy\.yml)'
+            if echo "$CHANGED" | grep -qE "$WEB_RE"; then
+              echo ""
+              echo "▶ Frontend changed — rebuilding Next.js"
+
+              bash scripts/vps/deploy-web.sh
+
+              # Staging es loopback-only, usa otra BD/Redis y un .env sin
+              # proveedores LIVE. Si ya fue provisionado, sigue cada release.
+              bash scripts/vps/deploy-staging.sh
+
+              echo "✓ Next.js redeployed"
+            else
+              echo ""
+              echo "○ Frontend NOT changed — skipping Next.js build"
+            fi
+
+            # ─────────────────────────────────────────────────────────────
+            # PRO: worker propio (apps/pro-worker), sin build: node ejecuta los .mjs
+            # ─────────────────────────────────────────────────────────────
+            PRO_RE='^(apps/pro-worker/|ecosystem\.pro\.config\.cjs$|package(-lock)?\.json$|\.github/workflows/deploy\.yml$)'
+            if echo "$CHANGED" | grep -qE "$PRO_RE"; then
+              echo ""
+              echo "▶ PRO worker changed — reloading pro-worker"
+              install -d -o cfanalisis -g cfanalisis -m 0750 /var/log/cfanalisis
+              touch /var/log/cfanalisis/pro-worker-out.log /var/log/cfanalisis/pro-worker-error.log
+              chown cfanalisis:cfanalisis /var/log/cfanalisis/pro-worker-*.log
+              chmod 0640 /var/log/cfanalisis/pro-worker-*.log
+              if [ -f /apps/futbol/apps/pro-worker/.env ]; then
+                chown root:cfanalisis /apps/futbol/apps/pro-worker/.env
+                chmod 0640 /apps/futbol/apps/pro-worker/.env
+              fi
+              # El motor usa /apps/futbol/node_modules. Si faltan paquetes se instalan, y solo se reinicia si carga:
+              # si no carga, el despliegue falla aquí y el motor anterior sigue funcionando.
+              motor_carga() { (cd /apps/futbol/apps/pro-worker && node --input-type=module -e "for (const m of ['nba-indicadores', 'picks', 'espn', 'futbol', 'avisos', 'directo']) await import('./src/' + m + '.mjs'); process.exit(0)"); }
+              if echo "$CHANGED" | grep -qE '^package(-lock)?\.json$' || ! motor_carga; then
+                (cd /apps/futbol && NODE_ENV=development npm install --include=dev --no-audit --no-fund && git checkout -- package-lock.json)
+              fi
+              motor_carga
+              pm2 startOrReload /apps/futbol/ecosystem.pro.config.cjs --update-env
+              pm2 save
+              echo "✓ pro-worker reloaded"
+            else
+              echo ""
+              echo "○ PRO worker NOT changed — skipping"
+            fi
+
+            # ─────────────────────────────────────────────────────────────
+            # GUARDIA PUBLIC INCONDICIONAL — corre SIEMPRE, en TODOS los deploys
+            # (web, motor PRO, e incluso "no new commits").
+            # ─────────────────────────────────────────────────────────────
+            # Caddy sirve logo/favicon/iconos/manifest DIRECTAMENTE desde
+            # /apps/futbol/public. Garantizamos que ese directorio SIEMPRE refleje
+            # el repo tras cualquier deploy, pase lo que pase arriba. public/ está
+            # 100% trackeado en git, así que `git checkout -- public/` restaura
+            # cualquier archivo borrado. Es idempotente y solo toca lo versionado.
+            cd /apps/futbol
+
+            # Si por algún arreglo manual previo /apps/futbol/public quedó como
+            # SYMLINK (en vez de directorio real), lo deshacemos para que git
+            # restaure el directorio real con su contenido.
+            if [ -L public ]; then
+              echo "⚠ /apps/futbol/public era un SYMLINK — lo elimino para restaurar el dir real"
+              unlink public
+            fi
+
+            git checkout -- public/ 2>/dev/null || git checkout HEAD -- public/ || true
+
+            echo "── /apps/futbol/public tras la guardia (Caddy lee de aquí) ──"
+            ls -la public/ | head -20
+
+            # Verificación dura: si falta un asset crítico, FALLA el deploy en voz
+            # alta (set -e) en vez de dejar la web con 404 silenciosos en logo/icons.
+            MISSING=0
+            for asset in logo.png vflogo.png apple-icon.png icon-192.png icon-512.png manifest.json sw.js; do
+              if [ ! -f "public/$asset" ]; then
+                echo "✗ FALTA public/$asset"
+                MISSING=1
+              fi
+            done
+            if [ "$MISSING" = "1" ]; then
+              echo "✗ FATAL: faltan assets en /apps/futbol/public tras el deploy — abortando"
+              exit 1
+            fi
+            echo "✓ public/ íntegro — todos los assets de Caddy presentes"
+
+            echo ""
+            echo "=== Deploy summary ==="
+            pm2 list
+            echo "======================"
