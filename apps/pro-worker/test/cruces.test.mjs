@@ -18,7 +18,7 @@ function temporada(t, dias = 17) {
 const T = [2020, 2021, 2022, 2023, 2024].map((t) => temporada(t)); const r = ajustarCruces('nfl', T, ['bueno', 'malo']);
 
 test('fútbol americano: contar el rival y los indicadores acierta más que el promedio, y lo que dice del ganador se cumple', () => {
-  assert.equal(r.error.partidos, 17 * 12); assert.ok(r.error.equipo.hoy < r.error.equipo.promedio - 0.5, JSON.stringify(r.error)); assert.ok(r.error.ambos.hoy < r.error.ambos.promedio); assert.ok(r.error.gana68.partidos > 30); assert.ok(Math.abs(r.error.gana68.dice - r.error.gana68.acierta) < 12, JSON.stringify(r.error));
+  assert.equal(r.error.partidos, 17 * 12); assert.ok(r.error.equipo.hoy < r.error.equipo.promedio - 0.5, JSON.stringify(r.error)); assert.ok(r.error.ambos.hoy < r.error.ambos.promedio); assert.ok(r.error.gana75.partidos > 30); assert.ok(Math.abs(r.error.gana75.dice - r.error.gana75.acierta) < 12, JSON.stringify(r.error));
   const pesos = r.modelo.dif.pesos; assert.ok(pesos[2] > 0.5, 'el quarterback cuenta'); assert.equal(pesos.length, 2 + 2 + 4); assert.deepEqual(Object.keys(r.modelo.partes), ['FG', 'Q1', 'Q2', 'Q3', 'Q4', 'H1', 'H2']);
   assert.equal(ajustarCruces('nfl', T.slice(0, 2), ['bueno', 'malo']).modelo, undefined); // con pocos partidos no se mide nada
 });

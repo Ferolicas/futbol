@@ -89,9 +89,9 @@ export function ajustarCruces(deporte, temporadas, nombres) {
   const hoy = casos.filter((c) => c.t === ultima); let error = null;
   if (hoy.length) {
     const m = ajusta(antes); const x = hoy.map((c) => porPartes(m, c.x)); const raiz = (v) => (v.length ? Math.round(Math.sqrt(suma(v.map((y) => y * y)) / v.length) * 100) / 100 : null); const con = hoy.map((c, i) => [c, x[i].FG]).filter(([c]) => c.prom); const pct = (l) => (l.length ? Math.round((1000 * l.filter(([, s]) => s).length) / l.length) / 10 : null);
-    const favoritos = (parte) => hoy.flatMap((c, i) => { const [a, b] = c.puntos[parte]; const { gana } = x[i][parte]; return a !== b ? [[Math.max(gana, 1 - gana), (gana > 0.5) === (a > b)]] : []; }); const de68 = (parte) => { const l = favoritos(parte).filter(([g]) => g >= 0.68); return { partidos: l.length, dice: l.length ? Math.round((1000 * suma(l.map(([g]) => g))) / l.length) / 10 : null, acierta: pct(l) }; };
+    const favoritos = (parte) => hoy.flatMap((c, i) => { const [a, b] = c.puntos[parte]; const { gana } = x[i][parte]; return a !== b ? [[Math.max(gana, 1 - gana), (gana > 0.5) === (a > b)]] : []; }); const de75 = (parte) => { const l = favoritos(parte).filter(([g]) => g >= 0.75); return { partidos: l.length, dice: l.length ? Math.round((1000 * suma(l.map(([g]) => g))) / l.length) / 10 : null, acierta: pct(l) }; };
     error = { partidos: hoy.length, dif: raiz(hoy.map((c, i) => deParte(c, 'FG', 'dif') - x[i].FG.dif)), suma: raiz(hoy.map((c, i) => deParte(c, 'FG', 'suma') - x[i].FG.suma)), equipo: { promedio: raiz(con.flatMap(([c]) => [0, 1].map((k) => c.puntos.FG[k] - c.prom.a[k]))), hoy: raiz(con.flatMap(([c, y]) => [0, 1].map((k) => c.puntos.FG[k] - (y.suma + (k ? -y.dif : y.dif)) / 2))) }, ambos: { promedio: raiz(con.map(([c]) => Math.min(...c.puntos.FG) - c.prom.menos)), hoy: raiz(con.map(([c, y]) => Math.min(...c.puntos.FG) - y.menos)) },
-      ganador: pct(favoritos('FG')), gana68: de68('FG'), ...Object.fromEntries(AMBITOS_GANADOR.filter((a) => a !== 'FG' && partes.includes(a)).map((a) => [`gana68${a}`, de68(a)])) };
+      ganador: pct(favoritos('FG')), gana75: de75('FG'), ...Object.fromEntries(AMBITOS_GANADOR.filter((a) => a !== 'FG' && partes.includes(a)).map((a) => [`gana75${a}`, de75(a)])) };
   }
   return { casos: casos.length, error, modelo: { nombres, escalas: esc, ...ultimo, ...ajusta(casos) } };
 }

@@ -9,17 +9,18 @@ import { DE_ESPN } from './futbol-competiciones.mjs';
 import { crearRegistro } from './futbol-motor.mjs';
 import { ligasLocales } from './futbol-picks.mjs';
 import { INDICADORES, ajustarJugadores } from './futbol-jugador-hoy.mjs';
-import { ajustarFutbol, loDeJugador, pronosticarFutbol } from './futbol-rival.mjs';
+import { ajustarFutbol, arreglarEstadisticas, loDeJugador, pronosticarFutbol } from './futbol-rival.mjs';
 
-const CLAVE = 'futbol-rival'; const CLAVE_JUGADORES = 'futbol-jugadores'; const CALCULO = 2; // súbelo al cambiar lo que se cuenta: los pesos guardados dejan de valer y se mide otra vez antes de usarlos
+const CLAVE = 'futbol-rival'; const CLAVE_JUGADORES = 'futbol-jugadores'; const CALCULO = 3; // súbelo al cambiar lo que se cuenta: los pesos guardados dejan de valer y se mide otra vez antes de usarlos
 // Cambia cuando terminan partidos, llegan sus estadísticas o cambia el día.
 const huella = async () => { const { rows: [r] } = await q(`SELECT count(*)::int AS n, count(*) FILTER (WHERE estadisticas_ok)::int AS e, count(*) FILTER (WHERE jugadores_ok)::int AS j, count(*) FILTER (WHERE indicadores_ok)::int AS i FROM fut_partidos WHERE estado = 'final'`); return [CALCULO, new Date().toISOString().slice(0, 10), r.n, r.e, r.j, r.i].join('|'); };
 const trozos = (l, n) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, i * n + n));
 
 async function medir(cual) {
-  const [{ rows: partidos }, { rows: est }, { rows: ev }, ligaDe] = await Promise.all([
+  const [{ rows: partidos }, { rows: crudas }, { rows: ev }, { rows: deJugador }, ligaDe] = await Promise.all([
     q(`SELECT id, competicion_id, temporada, inicio, estado_api, local_id, visitante_id, goles_local, goles_visitante, ht_local, ht_visitante, ft_local, ft_visitante, et_local, pen_local, pen_visitante, eventos_ok FROM fut_partidos WHERE estado = 'final' ORDER BY inicio, id`),
-    q('SELECT * FROM fut_estadisticas_equipo'), q(`SELECT partido_id, minuto, extra, equipo_id, tipo, detalle FROM fut_eventos WHERE tipo IN ('Goal','Card')`), ligasLocales()]);
+    q('SELECT * FROM fut_estadisticas_equipo'), q(`SELECT partido_id, minuto, extra, equipo_id, tipo, detalle FROM fut_eventos WHERE tipo IN ('Goal','Card')`), q('SELECT partido_id, equipo_id, sum(xg)::float8 AS xg, sum(xgot)::float8 AS xgot, sum(xa)::float8 AS xa FROM fut_jugador_partido WHERE xg IS NOT NULL GROUP BY 1, 2'), ligasLocales()]);
+  const est = arreglarEstadisticas(crudas, new Map(deJugador.map((x) => [`${x.partido_id}|${x.equipo_id}`, x])));
   const E = Map.groupBy(est, (x) => x.partido_id); const V = Map.groupBy(ev, (x) => x.partido_id);
   const registros = partidos.map((p) => Object.assign(crearRegistro(p, E.get(p.id), p.eventos_ok ? V.get(p.id) ?? [] : null), { temporada: p.temporada })).filter((r) => r.ftl != null && r.ftv != null);
   const jugadores = new Map(); const { rows } = await q('SELECT partido_id, jugador_id, equipo_id, minutos, posicion, goles, asistencias, nota, xg, xa FROM fut_jugador_partido WHERE minutos > 0');
@@ -32,7 +33,7 @@ async function medir(cual) {
     await c.query('BEGIN');
     for (const x of trozos(equipos, 500)) await c.query(`INSERT INTO fut_equipo_hoy AS f (competicion_id, temporada, equipo_id, datos) SELECT comp, temporada, equipo, datos FROM jsonb_to_recordset($1::jsonb) AS x(comp int, temporada int, equipo int, datos jsonb) ON CONFLICT (equipo_id, competicion_id, temporada) DO UPDATE SET datos = EXCLUDED.datos WHERE f.datos IS DISTINCT FROM EXCLUDED.datos`, [JSON.stringify(x)]);
     await c.query('INSERT INTO tendencia_pesos (deporte, casos, mercados) VALUES ($1, $2, $3) ON CONFLICT (deporte) DO UPDATE SET creado = now(), casos = EXCLUDED.casos, mercados = EXCLUDED.mercados', [CLAVE, casos, JSON.stringify({ ...modelo, huella: cual })]);
-    if (deJugadores.modelo) await c.query('INSERT INTO tendencia_pesos (deporte, casos, mercados) VALUES ($1, $2, $3) ON CONFLICT (deporte) DO UPDATE SET creado = now(), casos = EXCLUDED.casos, mercados = EXCLUDED.mercados', [CLAVE_JUGADORES, deJugadores.casos, JSON.stringify(deJugadores.modelo)]); await c.query('COMMIT');
+    if (deJugadores.modelo) await c.query('INSERT INTO tendencia_pesos (deporte, casos, mercados) VALUES ($1, $2, $3) ON CONFLICT (deporte) DO UPDATE SET creado = now(), casos = EXCLUDED.casos, mercados = EXCLUDED.mercados', [CLAVE_JUGADORES, deJugadores.casos, JSON.stringify({ ...deJugadores.modelo, calculo: CALCULO })]); await c.query('COMMIT');
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); }
   return { casos, equipos: equipos.length, error, jugadores: { casos: deJugadores.casos, error: deJugadores.error } };
 }
@@ -82,8 +83,8 @@ export async function pronosticosFutbol(partidos, ligaDe) {
     const convocados = deAlineacion.has(p.id) ? new Map(deAlineacion.get(p.id).map((a) => [a.jugador_id, a.titular])) : null; const fuera = faltanFutbol(es, datos.map((d) => d?.plantilla ?? []), suyas, antes, { hayLista: suyas.length > 0 || DE_ESPN.has(p.competicion_id), convocados });
     return [p.id, { lados: pronosticarFutbol(pesos, { comp: p.competicion_id, temporada: p.temporada, equipos: datos, fuera }), fuera: new Set(suyas.filter((b) => b.fuera).map((b) => b.jugador_id)), convocados }]; }));
 }
-// Los pesos de los jugadores (ajustarJugadores), o null si aún no se han medido.
-export const pesosJugadores = async () => (await q('SELECT mercados FROM tendencia_pesos WHERE deporte = $1', [CLAVE_JUGADORES])).rows[0]?.mercados ?? null;
+// Los pesos de los jugadores (ajustarJugadores), o null si aún no se han medido con el cálculo de ahora.
+export const pesosJugadores = async () => { const m = (await q('SELECT mercados FROM tendencia_pesos WHERE deporte = $1', [CLAVE_JUGADORES])).rows[0]?.mercados; return m?.calculo === CALCULO ? m : null; };
 if (process.argv[1] === AQUI) {
   try { console.log(JSON.stringify(await medir(process.argv[2]))); await pool.end(); process.exit(0); } catch (e) { console.error(e.message); process.exit(1); }
 }

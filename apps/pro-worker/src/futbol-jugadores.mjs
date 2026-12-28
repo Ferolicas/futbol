@@ -37,7 +37,7 @@ export async function generarRecomendacionesJugador(partidoIds) {
      dados AS (SELECT jp.partido_id, ${DATOS.map((c) => `bool_or(jp.${c} IS NOT NULL) AS ${c}`).join(', ')} FROM fut_jugador_partido jp WHERE jp.partido_id IN (SELECT partido_id FROM suyos) GROUP BY 1)
      SELECT s.jugador_id, s.minutos, s.titular, s.posicion, ${INDICADORES.map((c) => `s.${c}`).join(', ')}, s.comp, s.temporada, array_remove(ARRAY[${DATOS.map((c) => `CASE WHEN NOT d.${c} THEN '${c}' END`).join(', ')}], NULL) AS sin
      FROM suyos s JOIN dados d ON d.partido_id = s.partido_id ORDER BY s.inicio, s.partido_id`, [[...new Set(plantel.map((j) => j.id))], comps]);
-  const historial = Map.groupBy(filas, (f) => f.jugador_id); const deEquipo = Map.groupBy(plantel, (j) => j.equipo_id); const [modelo, pronosticos] = await Promise.all([pesosJugadores(), pronosticosFutbol(partidos, ligaDe)]); const cifras = (x) => ESTADISTICAS.map((k) => x[k]);
+  const historial = Map.groupBy(filas, (f) => f.jugador_id); const deEquipo = Map.groupBy(plantel, (j) => j.equipo_id); const pronosticos = await pronosticosFutbol(partidos, ligaDe); const modelo = await pesosJugadores(); // en este orden: si el cálculo ha cambiado, el primero mide los dos const cifras = (x) => ESTADISTICAS.map((k) => x[k]);
   const lineas = partidos.flatMap((p) => {
     const lados = [p.local_id, p.visitante_id].map((e) => deEquipo.get(e) ?? []); const hoy = pronosticos.get(p.id); const vistos = new Set(); const juega = (id) => (hoy?.convocados ? hoy.convocados.has(id) : !hoy?.fuera.has(id));
     return lados.flatMap((lista, k) => lista.flatMap((j) => {

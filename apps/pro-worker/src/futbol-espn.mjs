@@ -100,7 +100,7 @@ const PUESTO = (sigla) => (!sigla || sigla === 'SUB' ? null : sigla === 'G' ? 'G
 export function filaEquipo(l) {
   const n = (k) => Math.round(l.st[k] ?? 0); const x = (k) => (l.conXg ? Math.round((l.st[k] ?? 0) * 1000) / 1000 : null); const ricos = l.conXg || l.st.touches > 0 || l.st.shotAssists > 0; const r = (k) => (ricos ? n(k) : null); const hay = l.st.totalPasses > 0;
   return { tiros: n('totalShots'), tiros_puerta: n('shotsOnTarget'), corners: n('wonCorners'), faltas: n('foulsCommitted'), amarillas: n('yellowCards'), rojas: n('redCards'), fueras_juego: n('offsides'), posesion: n('possessionPct'), paradas: n('saves'),
-    xg: x('expectedGoals'), xgot: x('expectedGoalsOnTarget'), xa: x('expectedAssists'), asistencias: r('goalAssists'), ocasiones: r('shotAssists'), pases: hay ? n('totalPasses') : null, pases_ok: hay ? n('accuratePasses') : null, intercepciones: hay ? n('interceptions') : null, entradas: hay ? n('totalTackles') : null, despejes: hay ? n('totalClearance') : null };
+    xg: x('expectedGoals'), xgot: x('expectedGoalsOnTarget'), xa: x('expectedAssists'), asistencias: r('goalAssists'), ocasiones: r('shotAssists'), pases: hay ? n('totalPasses') : null, pases_ok: hay ? n('accuratePasses') : null, intercepciones: hay ? n('interceptions') : null, entradas: hay ? n('totalTackles') : null, entradas_ganadas: hay ? n('effectiveTackles') : null, despejes: hay ? n('totalClearance') : null };
 }
 // cifras: si ESPN da las de ese partido; si no, solo se saben los minutos, los goles, las asistencias y las tarjetas.
 export function filaJugador(j, { entradas = true, cifras = true } = {}) {
@@ -114,7 +114,7 @@ export function filaJugador(j, { entradas = true, cifras = true } = {}) {
 // ───────── guardado ─────────
 const tipar = (c) => Object.entries(c).map(([k, t]) => `${k} ${t}`).join(', '); const enTx = async (fn) => { const c = await pool.connect(); try { await c.query('BEGIN'); const r = await fn(c); await c.query('COMMIT'); return r; } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e; } finally { c.release(); } };
 const ENT = 'int'; const REAL = 'real';
-const EQUIPO = { partido_id: ENT, equipo_id: ENT, tiros: ENT, tiros_puerta: ENT, corners: ENT, faltas: ENT, amarillas: ENT, rojas: ENT, fueras_juego: ENT, posesion: ENT, paradas: ENT, xg: REAL, xgot: REAL, xa: REAL, asistencias: ENT, ocasiones: ENT, pases: ENT, pases_ok: ENT, intercepciones: ENT, entradas: ENT, despejes: ENT };
+const EQUIPO = { partido_id: ENT, equipo_id: ENT, tiros: ENT, tiros_puerta: ENT, corners: ENT, faltas: ENT, amarillas: ENT, rojas: ENT, fueras_juego: ENT, posesion: ENT, paradas: ENT, xg: REAL, xgot: REAL, xa: REAL, asistencias: ENT, ocasiones: ENT, pases: ENT, pases_ok: ENT, intercepciones: ENT, entradas: ENT, entradas_ganadas: ENT, despejes: ENT };
 const JUGADOR = { partido_id: ENT, jugador_id: ENT, equipo_id: ENT, minutos: ENT, titular: 'boolean', posicion: 'text', goles: ENT, asistencias: ENT, tiros: ENT, tiros_puerta: ENT, faltas_cometidas: ENT, faltas_recibidas: ENT, amarillas: ENT, rojas: ENT, paradas: ENT, pen_marcados: ENT, pen_fallados: ENT, entradas: ENT, pases_clave: ENT, regates: ENT, intercepciones: ENT, xg: REAL, xgot: REAL, xa: REAL, pases: ENT, pases_ok: ENT, claras_creadas: ENT, claras_falladas: ENT, duelos: ENT, duelos_ganados: ENT, perdidas: ENT, toques: ENT, toques_area: ENT, encajados: ENT, xga: REAL, xgota: REAL, nota: 'numeric' };
 const EVENTO = { partido_id: ENT, minuto: ENT, extra: ENT, equipo_id: ENT, jugador_id: ENT, jugador: 'text', asistente_id: ENT, asistente: 'text', tipo: 'text', detalle: 'text' };
 const poner = (c, tabla, columnas, clave, filas) => { const cols = Object.keys(columnas); return filas.length && c.query(`INSERT INTO ${tabla} (${cols.join(', ')}) SELECT ${cols.join(', ')} FROM jsonb_to_recordset($1::jsonb) AS x(${tipar(columnas)})${clave ? ` ON CONFLICT (${clave}) DO UPDATE SET ${cols.filter((k) => !clave.split(', ').includes(k)).map((k) => `${k} = EXCLUDED.${k}`).join(', ')}` : ''}`, [JSON.stringify(filas)]); };
@@ -226,6 +226,20 @@ export async function detalleFutbol(cuantos = 6) {
   for (const p of rows) {
     try { const d = await RESUMEN(p); if (!d || estadoEspn(d.status).estado !== 'final') throw new Error('sin resumen'); await guardarDetalle(p, await completar(d, CON_TODO.has(p.comp))); if (p.estadisticas_ok) await q('UPDATE fut_partidos SET repasado = true WHERE id = $1', [p.id]); n++; } catch (e) { errores.push(`${p.id}: ${e.message}`); if (/pedido parar|se para/.test(e.message)) break; await q('UPDATE fut_partidos SET stats_intentos = stats_intentos + 1, stats_ultimo = now() WHERE id = $1', [p.id]); }
   } return { partidos: n, errores };
+}
+
+// Las entradas ganadas de los partidos que se guardaron sin ellas: de uno en uno y sin prisa. Devuelve cuántos partidos quedan completos; los que ESPN no trae no se vuelven a pedir hasta que se reinicie.
+const sinGanadas = new Set();
+export async function ganadasFutbol(cuantos = 20) {
+  const { rows } = await q(`SELECT ${SUS_DATOS}, jsonb_object_agg(q.espn_id, e.equipo_id) AS equipos FROM fut_estadisticas_equipo e JOIN fut_partidos p ON p.id = e.partido_id JOIN fut_equipos q ON q.id = e.equipo_id
+    WHERE e.xg IS NOT NULL AND e.entradas IS NOT NULL AND e.entradas_ganadas IS NULL AND p.estado = 'final' AND p.espn_id IS NOT NULL AND q.espn_id IS NOT NULL AND p.id <> ALL($1) GROUP BY p.id ORDER BY p.inicio DESC LIMIT $2`, [[...sinGanadas], cuantos]); let n = 0;
+  for (const p of rows) {
+    let todas = true;
+    for (const [espn, equipo] of Object.entries(p.equipos)) {
+      let st = null; for (const liga of ligasDe(p.comp)) { st = await core(`${liga}/events/${p.espn_id}/competitions/${p.espn_id}/competitors/${espn}/statistics`); if (st) break; }
+      if (!claves(st).has('effectiveTackles')) { todas = false; continue; } await q('UPDATE fut_estadisticas_equipo SET entradas_ganadas = $3 WHERE partido_id = $1 AND equipo_id = $2', [p.id, equipo, Math.round(plano(st).effectiveTackles ?? 0)]);
+    } if (todas) n++; else sinGanadas.add(p.id);
+  } return n;
 }
 
 // Las alineaciones oficiales salen cerca de una hora antes. Devuelve los partidos que la acaban de publicar.

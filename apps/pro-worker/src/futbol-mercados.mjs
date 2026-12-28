@@ -27,9 +27,9 @@ export const MERCADOS = {
   164: M('Fueras de juego más/menos'), 167: M('Fueras de juego del local más/menos'), 168: M('Fueras de juego del visitante más/menos'),
 };
 
-// Mercados que ya no se ofrecen ni se muestran: empate no apuesta; ganador, doble oportunidad y hándicap de 3 resultados (no llegan al 80 % con ningún filtro); córners de 3 opciones;
+// Mercados que ya no se ofrecen ni se muestran: empate no apuesta; doble oportunidad y hándicap de 3 resultados (no llegan al 80 % con ningún filtro); córners de 3 opciones;
 // y los que nunca llegan al 80 %: descanso/final, par/impar, margen de victoria, resultado y goles, parte con más goles.
-export const MERCADOS_RETIRADOS = [2, 1, 13, 3, 12, 20, 9, 18, 239, 79, 85, 7, 21, 22, 63, 23, 60, 47, 25, 78, 11, 192, 193];
+export const MERCADOS_RETIRADOS = [2, 12, 20, 9, 18, 239, 79, 85, 7, 21, 22, 63, 23, 60, 47, 25, 78, 11, 192, 193];
 // Picks de equipo que se ven: las líneas fijas y, de antes, los del modelo. Los anteriores (casa, frecuencia, temporada) ya no se muestran en ningún sitio.
 export const TIPOS_VIGENTES = ['fija', 'modelo'];
 

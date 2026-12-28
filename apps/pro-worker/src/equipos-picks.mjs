@@ -33,8 +33,8 @@ async function idCuota(pre, partido, { fuente, oferta: { fila: f } }) {
   return (await q(`SELECT id FROM ${pre}cuotas WHERE partido_id = $1 AND fuente = $2 AND mercado = $3 AND seleccion = $4 AND indice = $5 AND cuota = $6`, [partido, fuente, f.mercado, f.seleccion, f.indice, f.cuota])).rows[0]?.id ?? null;
 }
 
-// Una línea de un equipo (k: 0 local, 1 visitante) en el partido de hoy. Con cálculo del rival (hoy: pronosticoDe, equipos.mjs) la línea y su `ahora` cuentan con quién juega, y «gana» solo sale si gana hoy con un 68 % o más (regla del dueño); sin pronóstico, no sale. En los deportes que no lo tienen (sinRival), el que ha ganado la mitad de sus partidos o más. null si no sale.
-export const GANADOR_MINIMO = 0.68;
+// Una línea de un equipo (k: 0 local, 1 visitante) en el partido de hoy. Con cálculo del rival (hoy: pronosticoDe, equipos.mjs) la línea y su `ahora` cuentan con quién juega, y «gana» solo sale si gana hoy con un 75 % o más (regla del dueño); sin pronóstico, no sale. En los deportes que no lo tienen (sinRival), el que ha ganado la mitad de sus partidos o más. null si no sale.
+export const GANADOR_MINIMO = 0.75;
 export function lineaDeHoy(l, k, hoy, sinRival = false) {
   if (l.mercado === 'ganador') return (sinRival ? l.cumplidos * 2 >= l.de : hoy && deHoy('ganador', hoy[l.ambito], k) >= GANADOR_MINIMO) ? l : null;
   const x = hoy ? conLinea(l, deHoy(l.mercado, hoy[l.ambito], k)) : l; return x.linea === null ? null : x;

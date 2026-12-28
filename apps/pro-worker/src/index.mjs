@@ -13,7 +13,7 @@ import {
 } from './futbol.mjs';
 import { medirFutbol, sincronizarBajas } from './futbol-hoy.mjs';
 import { bajasEspn } from './futbol-bajas.mjs';
-import { alineacionesFutbol, calendarioFutbol, detalleFutbol } from './futbol-espn.mjs';
+import { alineacionesFutbol, calendarioFutbol, detalleFutbol, ganadasFutbol } from './futbol-espn.mjs';
 import { generarRecomendacionesFutbol, liquidarFutbol, liquidarEnVivoFutbol, anularFutbol } from './futbol-picks.mjs';
 import { generarRecomendacionesJugador, liquidarJugadores, liquidarEnVivoJugadores, anularJugadores } from './futbol-jugadores.mjs';
 import { capturaNcaab, procesarNcaab, sincronizarNcaab } from './ncaab.mjs';
@@ -185,7 +185,7 @@ async function rehacer(deporte) {
   if (equipos.length && !DEPORTES_BAJAS.includes(deporte)) await generarEquipos(equipos, deporte); return new Set([...jugadores, ...equipos]).size;
 }
 // Al cambiar cómo se hacen las líneas (LINEAS), se rehacen una vez las de todos los partidos por jugar.
-const LINEAS = 1;
+const LINEAS = 2;
 async function lineasNuevas(deporte) { const clave = `lineas-${deporte}:${LINEAS}`; if (await hecha(clave)) return; const n = await rehacer(deporte); await marcar(clave, { partidos: n }); log(`${deporte}: líneas rehechas, ${n} partidos`); }
 
 // Fútbol americano, béisbol y hockey: lo mismo con lo que hizo cada equipo y cada jugador. Se mide otra vez cuánto cuenta cada indicador y se rehacen las líneas de equipos y de jugadores de los partidos que quedan.
@@ -263,6 +263,7 @@ async function main() {
   ciclo('calendario-futbol-espn', 900000, calendarioEspnFutbol);
   ciclo('vivo-futbol-espn', 5000, directo('futbol'));
   ciclo('estadisticas-futbol-espn', 20000, async () => { const { partidos, errores } = await detalleFutbol(); if (partidos) log(`fútbol ESPN: cifras definitivas de ${partidos} partidos`); if (errores.length) throw new Error(errores.slice(0, 3).join(' | ')); });
+  ciclo('entradas-ganadas-futbol', 60000, async () => { const n = await ganadasFutbol(); if (n) log(`fútbol ESPN: entradas ganadas de ${n} partidos`); });
   ciclo('alineaciones-futbol', 120000, async () => { const ids = await alineacionesFutbol(); await rehacerFutbol(ids); if (ids.length) log(`fútbol: alineaciones oficiales de ${ids.length} partidos, recalculados`); });
   ciclo('analisis-futbol', 60000, () => analisis('futbol', analisisFutbol));
   ciclo('bajas-futbol', 3600000, bajasFutbol);

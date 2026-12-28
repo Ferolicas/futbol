@@ -247,3 +247,5 @@ ALTER TABLE fut_jugador_partido ADD COLUMN IF NOT EXISTS xg real, ADD COLUMN IF 
 CREATE TABLE IF NOT EXISTS fut_alineaciones (partido_id integer NOT NULL REFERENCES fut_partidos(id) ON DELETE CASCADE, jugador_id integer NOT NULL, equipo_id integer NOT NULL, titular boolean NOT NULL, PRIMARY KEY (partido_id, jugador_id));
 -- El instante en que el reloj del partido marcaba 0:00 (ceroReloj, futbol-espn.mjs): la web lo hace correr con segundos. NULL si no corre.
 ALTER TABLE fut_partidos ADD COLUMN IF NOT EXISTS reloj_cero timestamptz;
+-- Entradas ganadas de cada equipo, aparte de las totales.
+ALTER TABLE fut_estadisticas_equipo ADD COLUMN IF NOT EXISTS entradas_ganadas integer;

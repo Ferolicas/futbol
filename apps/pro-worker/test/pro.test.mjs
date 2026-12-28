@@ -209,7 +209,7 @@ test('fútbol: cada competición y temporada va aparte, y con 0 partidos en ella
 });
 test('fútbol picks: los mercados retirados no tienen línea y las vigentes se ven', async () => {
   const { MERCADOS, MERCADOS_RETIRADOS, TIPOS_VIGENTES } = await import('../src/futbol-mercados.mjs'); assert.deepEqual(TIPOS_VIGENTES, ['fija', 'modelo']);
-  for (const id of [1, 2, 3, 12, 13, 20, 9, 18, 239, 79, 85, 7, 21, 22, 63, 23, 60, 47, 25, 78, 11, 192, 193]) assert.ok(MERCADOS_RETIRADOS.includes(id), `mercado ${id}`);
+  for (const id of [2, 12, 20, 9, 18, 239, 79, 85, 7, 21, 22, 63, 23, 60, 47, 25, 78, 11, 192, 193]) assert.ok(MERCADOS_RETIRADOS.includes(id), `mercado ${id}`);
   assert.ok([...fl.MERCADOS_NUMERO.flatMap((m) => m.ids.flat()), ...fl.MERCADOS_SI_NO.map(([id]) => id)].every((id) => MERCADOS[id] && !MERCADOS_RETIRADOS.includes(id)));
 });
 test('fútbol: tarjetas sin rojas en la fuente cuentan como 0 y las estadísticas con prórroga no se usan', () => {
@@ -253,9 +253,9 @@ test('fútbol: textos de las selecciones en español y registro de mercados', ()
 const fj = await import('../src/futbol-jugadores.mjs');
 test('fútbol jugadores: línea por lo que se espera hoy, su promedio y liquidación', () => {
   const f = (tiros, goles = 0, o = {}) => ({ tiros, goles, asistencias: 0, amarillas: 0, rojas: 0, entradas: null, faltas_cometidas: 1, paradas: null, sin: ['entradas'], ...o });
-  const l = fl.lineasDeJugador([f(3, 1), f(3), f(4, 2), f(1)], true); assert.deepEqual(l.map((x) => [x.mercado_id, x.linea, x.cumplidos, x.de, x.promedio]), [[92, 1, 2, 4, null], [257, 1, 2, 4, null], [240, 2.5, 3, 4, 2.8], [266, 0.5, 4, 4, 1]]); // sin entradas publicadas no es que hiciera 0
+  const l = fl.lineasDeJugador([f(3, 1), f(3), f(4, 2, { amarillas: 1 }), f(1, 1)], true); assert.deepEqual(l.map((x) => [x.mercado_id, x.linea, x.cumplidos, x.de, x.promedio]), [[92, 1, 3, 4, null], [257, 1, 3, 4, null], [240, 2.5, 3, 4, 2.8], [266, 0.5, 4, 4, 1]]); // sin entradas publicadas no es que hiciera 0
   assert.deepEqual(fl.lineasDeJugador([f(3, 1)], false).map((x) => x.mercado_id), [92, 257, 241, 266]); assert.deepEqual(fl.lineasDeJugador([], true), []);
-  const hoy = fl.lineasDeJugador([f(3, 1), f(3), f(4, 2), f(1)], true, { 92: 0.31, 257: 0.52, 354: 0.1, 350: 0.6, tiros: 1.44, faltas_cometidas: 1.26 }); // la línea y los de sí o no salen de lo que se espera hoy
+  const hoy = fl.lineasDeJugador([f(3, 1), f(3), f(4, 2), f(1)], true, { 92: 0.74, 257: 0.75, 354: 0.1, 350: 0.8, tiros: 1.44, faltas_cometidas: 1.26 }); // la línea y los de sí o no salen de lo que se espera hoy
   assert.deepEqual(hoy.map((x) => [x.mercado_id, x.linea, x.promedio, x.ahora]), [[257, 1, null, null], [350, 1, null, null], [240, 0.5, 2.8, 1.4], [266, 0.5, 1, 1.3]]);
   assert.equal(fj.resultadoJugador({ mercado_id: 240, linea: 3 }, { minutos: 80, tiros: 3 }), 'acierto'); assert.deepEqual([3, 2].map((tiros) => fj.resultadoJugador({ mercado_id: 240, linea: 2.5 }, { minutos: 80, tiros })), ['acierto', 'fallo']);
   assert.equal(fj.resultadoJugador({ mercado_id: 240, linea: 3 }, { minutos: 80, tiros: null }), 'fallo');
