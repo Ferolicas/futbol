@@ -32,7 +32,7 @@ export function seguirPlantillas({ columnas, vida = 10, freno = 3, ventana = 30,
   };
 }
 // Donde no se publica quién falta, se cuenta con que no juega quien venía jugando casi siempre y lleva `minimo` partidos seguidos o más sin jugar.
-const ausente = (j, minimo) => j.faltas >= minimo && j.fijo >= HABITUAL;
+export const ausente = (j, minimo) => j.faltas >= minimo && j.fijo >= HABITUAL;
 // En los partidos ya jugados no se sabe quién estaba en la lista de lesionados aquel día. Donde se descansa a menudo (béisbol), se cuenta como baja al que faltó varios partidos seguidos, contando ese. partidos: [{ equipos: [a, b], jugaron: [[id], [id]] }], en orden. Devuelve (partido, lado) => { has: (id) => si podía jugar }.
 export function quienPodia(partidos) {
   const van = new Map(); const juega = new Map(); const turno = partidos.map((p) => p.equipos.map((e, k) => { const n = van.get(e) ?? 0; van.set(e, n + 1); for (const id of p.jugaron[k]) (juega.get(`${e}|${id}`) || juega.set(`${e}|${id}`, []).get(`${e}|${id}`)).push(n); return n; }));

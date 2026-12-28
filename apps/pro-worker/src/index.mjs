@@ -21,6 +21,7 @@ import { actualizarIndicadores, ultimaPublicacion } from './nba-indicadores.mjs'
 import { generarEquipos } from './equipos-picks.mjs';
 import { DEPORTES_RIVAL, medirRival, publicadoRival } from './rival-indicadores.mjs';
 import { capturaNba, generarRecomendaciones, guardarHistoricoBajas, liquidarPendientes, vigilarBajas } from './picks.mjs';
+import { JUGADORES } from './jugadores-datos.mjs';
 import { DEPORTES_BAJAS, backlogEspn, calendarioEspn, capturaEspn, generarJugadoresEspn, liquidarPendientesEspn, vigilarBajasEspn } from './espn.mjs';
 import { iniciarDirecto } from './directo.mjs';
 import { DEPORTES_ESPN } from './espn-deportes.mjs';
@@ -187,11 +188,11 @@ async function rehacer(deporte) {
 const LINEAS = 1;
 async function lineasNuevas(deporte) { const clave = `lineas-${deporte}:${LINEAS}`; if (await hecha(clave)) return; const n = await rehacer(deporte); await marcar(clave, { partidos: n }); log(`${deporte}: líneas rehechas, ${n} partidos`); }
 
-// Fútbol americano y béisbol: lo mismo con lo que hizo cada equipo. Se miden otra vez el rival y los indicadores y se rehacen las líneas de equipo de los partidos que quedan.
+// Fútbol americano, béisbol y hockey: lo mismo con lo que hizo cada equipo y cada jugador. Se mide otra vez cuánto cuenta cada indicador y se rehacen las líneas de equipos y de jugadores de los partidos que quedan.
 async function rivalDe(deporte) {
   const publicado = await publicadoRival(deporte); const clave = `rival-${deporte}:${publicado}`; if (!publicado || await hecha(clave)) return;
   const r = await medirRival(deporte); const { rows } = await q(`SELECT DISTINCT p.id FROM dep_partidos p JOIN dep_recomendaciones_equipo r ON r.deporte = p.deporte AND r.partido_id = p.id WHERE p.deporte = $1 AND p.estado = 'programado' AND p.inicio > now() AND r.fija AND r.estado = 'activa'`, [deporte]);
-  if (rows.length) await generarEquipos(rows.map((p) => p.id), deporte); if (DEPORTES_ESPN[deporte]?.deFichero) { await liquidarPendientesEspn(deporte); if (rows.length) await generarJugadoresEspn(deporte, rows.map((p) => p.id), null); } await marcar(clave, r); log(`rival ${deporte}: ${JSON.stringify(r)}; partidos rehechos: ${rows.length}`);
+  if (rows.length) await generarEquipos(rows.map((p) => p.id), deporte); if (DEPORTES_ESPN[deporte]?.deFichero) await liquidarPendientesEspn(deporte); if (JUGADORES[deporte] && rows.length) await generarJugadoresEspn(deporte, rows.map((p) => p.id)); await marcar(clave, r); log(`rival ${deporte}: ${JSON.stringify(r)}; partidos rehechos: ${rows.length}`);
 }
 
 async function analisisNba(t) { await calendario(); return capturaNba(t); }

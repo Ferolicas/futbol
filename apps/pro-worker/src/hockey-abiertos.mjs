@@ -6,7 +6,9 @@ import { cambioHoy, faltanHoy, guardable, seguirPlantillas } from './bajas.mjs';
 import { q } from './db.mjs';
 import { buscarJugador } from './espn-deportes.mjs';
 import { EQUIPOS, juegosDe, marcadorFinal } from './equipos-calculo.mjs';
+import { filasNhl, sumarAccion } from './hockey-jugadores.mjs';
 import { getJson } from './http.mjs';
+import { JUGADORES } from './jugadores-datos.mjs';
 import { columnas, descargar, publicado } from './nba-abiertos.mjs';
 
 const DIA = 864e5; const suma = (v) => v.reduce((a, b) => a + b, 0); const red = (x) => Math.round(x * 1e4) / 1e4; const entre = (a, b) => (b > 0 ? a / b : null);
@@ -16,25 +18,28 @@ const FICHEROS = { jugadas: (t) => `${RAIZ}/nhl_pbp_lite/play_by_play_lite_${t}.
 const EQUIPO = { ANA: 25, ARI: 129764, BOS: 1, BUF: 2, CAR: 7, CBJ: 29, CGY: 3, CHI: 4, COL: 17, DAL: 9, DET: 5, EDM: 6, FLA: 26, LAK: 8, MIN: 30, MTL: 10, NJD: 11, NSH: 27, NYI: 12, NYR: 13, OTT: 14, PHI: 15, PIT: 16, SEA: 124292, SJS: 18, STL: 19, TBL: 20, TOR: 21, UTA: 129764, VAN: 22, VGK: 37, WPG: 28, WSH: 23 };
 
 // ───────── de las jugadas a lo que hizo cada equipo ─────────
-const COLUMNAS = ['game_id', 'event_type', 'event_team_abbr', 'period', 'period_type', 'strength_state', 'empty_net', 'xg', 'event_goalie_id', 'home_abbr', 'penalty_minutes']; const TIRO = new Set(['SHOT', 'GOAL', 'MISSED_SHOT', 'BLOCKED_SHOT']); const PELIGRO = 0.15;
-const mas = (o, k, v = 1) => { o[k] = (o[k] ?? 0) + v; };
-// Una jugada, a su partido. partidos: Map id → { lados: [cuentas del local, del visitante], porteros: { id: { tiros, esperados, goles } } }. Lo que pasa en la tanda de penaltis no cuenta.
-export function sumarJugada(partidos, x) {
-  if (x.period_type === 'SHOOTOUT' || !x.event_team_abbr) return; let g = partidos.get(x.game_id); if (!g) partidos.set(x.game_id, g = { lados: [{}, {}], porteros: {} });
-  const k = x.event_team_abbr === x.home_abbr ? 0 : 1; const c = g.lados[k]; const e = x.event_type; const [suyos, otros] = [Number(x.strength_state?.[k ? 2 : 0]), Number(x.strength_state?.[k ? 0 : 2])]; const sup = suyos > otros && otros < 5; const igual = suyos === 5 && otros === 5;
-  if (e === 'FACEOFF') { mas(c, 'saques'); return; } if (e === 'HIT') { mas(c, 'golpes'); return; } if (e === 'GIVEAWAY') { mas(c, 'perdidas'); return; } if (e === 'TAKEAWAY') { mas(c, 'robos'); return; } if (e === 'PENALTY') { mas(c, 'castigo', x.penalty_minutes ?? 0); if (x.penalty_minutes === 2) mas(c, 'penaltis'); return; }
+const COLUMNAS = ['game_id', 'event_type', 'event_team_abbr', 'period', 'period_type', 'strength_state', 'empty_net', 'xg', 'event_goalie_id', 'home_abbr', 'penalty_minutes', 'penalty_severity', 'event_player_1_id', 'event_player_2_id', 'event_player_3_id']; const TIRO = new Set(['SHOT', 'GOAL', 'MISSED_SHOT', 'BLOCKED_SHOT']); const PELIGRO = 0.15;
+const CUENTA = new Set([...TIRO, 'FACEOFF', 'HIT', 'GIVEAWAY', 'TAKEAWAY', 'PENALTY']); const mas = (o, k, v = 1) => { o[k] = (o[k] ?? 0) + v; };
+// Una jugada, a su partido. partidos: Map id → { lados: [cuentas del local, del visitante], porteros: { id: { tiros, esperados, goles } }, gente, lista }. Lo que pasa en la tanda de penaltis no cuenta.
+// ladoDe(partido, jugador): 0 si es del local, 1 si es del visitante. La fuente apunta el tiro bloqueado al equipo que lo bloquea: aquí es un intento del que tira.
+export function sumarJugada(partidos, x, ladoDe = () => undefined) {
+  if (x.period_type === 'SHOOTOUT' || !x.event_team_abbr) return; let g = partidos.get(x.game_id); if (!g) partidos.set(x.game_id, g = { lados: [{}, {}], porteros: {}, gente: new Map(), lista: [] });
+  const e = x.event_type; const suyo = x.event_team_abbr === x.home_abbr ? 0 : 1; const k = e === 'BLOCKED_SHOT' ? ladoDe(x.game_id, x.event_player_1_id) ?? 1 - suyo : suyo; const c = g.lados[k]; const [suyos, otros] = [Number(x.strength_state?.[k ? 2 : 0]), Number(x.strength_state?.[k ? 0 : 2])]; const sup = suyos > otros && otros < 5; const igual = suyos === 5 && otros === 5;
+  const xg = x.empty_net ? 0 : x.xg ?? 0; if (CUENTA.has(e)) sumarAccion(g.gente, g.lista, x, { k, sup, inf: suyos < otros && suyos < 5, xg });
+  if (e === 'FACEOFF') { mas(c, 'saques'); return; } if (e === 'HIT') { mas(c, 'golpes'); return; } if (e === 'GIVEAWAY') { mas(c, 'perdidas'); return; } if (e === 'TAKEAWAY') { mas(c, 'robos'); return; }
+  if (e === 'PENALTY') { const s = x.penalty_severity; mas(c, 'castigo', x.penalty_minutes ?? 0); mas(c, 'castigos'); mas(c, s === 'Minor' ? 'penaltis' : s === 'Major' ? 'mayores' : 'conducta'); return; }
   if (!TIRO.has(e)) return; mas(c, 'intentos'); if (igual) mas(c, 'intentos5'); if (e === 'BLOCKED_SHOT') { mas(c, 'bloqueados'); return; }
-  const xg = x.empty_net ? 0 : x.xg ?? 0; mas(c, 'xg', xg); if (igual) mas(c, 'xg5', xg); if (sup) mas(c, 'xgSup', xg); if (xg >= PELIGRO) mas(c, 'peligro'); if (x.period <= 3) mas(c, `xg${x.period}`, xg); if (e === 'MISSED_SHOT') return;
-  mas(c, 'tiros'); if (x.period <= 3) mas(c, `tiros${x.period}`); if (e === 'GOAL') { if (x.period <= 3) mas(c, `goles${x.period}`); mas(c, 'goles'); if (igual) mas(c, 'goles5'); if (sup) mas(c, 'golesSup'); if (x.empty_net) mas(c, 'golesVacia'); }
+  mas(c, 'xg', xg); if (igual) mas(c, 'xg5', xg); if (sup) mas(c, 'xgSup', xg); if (xg >= PELIGRO) mas(c, 'peligro'); if (x.period <= 3) mas(c, `xg${x.period}`, xg); if (e === 'MISSED_SHOT') { mas(c, 'fallados'); return; }
+  mas(c, 'tiros'); if (x.period <= 3) mas(c, `tiros${x.period}`); if (e === 'GOAL') { if (x.period <= 3) mas(c, `goles${x.period}`); mas(c, 'goles'); if (igual) mas(c, 'goles5'); if (sup) mas(c, 'golesSup'); if (suyos < otros && suyos < 5) mas(c, 'golesInf'); if (x.empty_net) mas(c, 'golesVacia'); }
   if (x.event_goalie_id && !x.empty_net) { const p = (g.porteros[x.event_goalie_id] ??= { tiros: 0, esperados: 0, goles: 0 }); p.tiros++; p.esperados += xg; if (e === 'GOAL') p.goles++; }
 }
-async function leerJugadas(t) {
+async function leerJugadas(t, ladoDe) {
   const file = await asyncBufferFromUrl({ url: FICHEROS.jugadas(t) }); const metadata = await parquetMetadataAsync(file); const hay = new Set(metadata.schema.slice(1).map((x) => x.name)); const faltan = COLUMNAS.filter((c) => !hay.has(c)); if (faltan.length) throw new Error(`NHL ${t}: faltan columnas ${faltan.join(', ')}`);
   const partidos = new Map(); let desde = 0;
   for (const g of metadata.row_groups) { // por trozos y sin guardar las jugadas: son 440.000
     const n = Number(g.num_rows); const cols = Object.fromEntries(COLUMNAS.map((c) => [c, new Array(n).fill(null)]));
     await parquetRead({ file, metadata, compressors, columns: COLUMNAS, rowStart: desde, rowEnd: desde + n, onChunk: ({ columnName, columnData, rowStart }) => { const a = cols[columnName]; for (let i = 0; i < columnData.length; i++) { const v = columnData[i]; a[rowStart + i - desde] = typeof v === 'bigint' ? Number(v) : v ?? null; } } });
-    const x = {}; for (let i = 0; i < n; i++) { for (const c of COLUMNAS) x[c] = cols[c][i]; sumarJugada(partidos, x); } desde += n;
+    const x = {}; for (let i = 0; i < n; i++) { for (const c of COLUMNAS) x[c] = cols[c][i]; sumarJugada(partidos, x, ladoDe); } desde += n;
   }
   return partidos;
 }
@@ -45,6 +50,7 @@ const INDICADORES = {
   goles: de('goles'), goles1: de('goles1'), goles2: de('goles2'), goles3: de('goles3'), tiros: de('tiros'), tiros1: de('tiros1'), tiros3: de('tiros3'), intentos: de('intentos'), intentos5: de('intentos5'), xg: de('xg'), xg1: de('xg1'), xg2: de('xg2'), xg3: de('xg3'), xg5: de('xg5'), xgSup: de('xgSup'), peligro: de('peligro'), goles5: de('goles5'), golesSup: de('golesSup'), golesVacia: de('golesVacia'),
   acierto: (c) => entre(c.goles ?? 0, c.tiros), calidad: (c) => entre(c.xg, (c.intentos ?? 0) - (c.bloqueados ?? 0)), aprovecha: (c) => (c.goles ?? 0) - (c.golesVacia ?? 0) - (c.xg ?? 0), puerta: (c) => entre(c.tiros, c.intentos), dominio: (c, r) => entre(c.intentos5 ?? 0, (c.intentos5 ?? 0) + (r.intentos5 ?? 0)), dominioXg: (c, r) => entre(c.xg5 ?? 0, (c.xg5 ?? 0) + (r.xg5 ?? 0)),
   saques: (c, r) => entre(c.saques ?? 0, (c.saques ?? 0) + (r.saques ?? 0)), golpes: de('golpes'), perdidas: de('perdidas'), robos: de('robos'), penaltis: de('penaltis'), castigo: de('castigo'), bloqueados: de('bloqueados'),
+  fallados: de('fallados'), bloqueos: (c, r) => r.bloqueados ?? 0, castigos: de('castigos'), mayores: de('mayores'), conducta: de('conducta'), provocados: (c, r) => r.castigos ?? 0, superioridad: (c, r) => entre(c.golesSup ?? 0, r.penaltis), superioridad_neta: (c, r) => entre((c.golesSup ?? 0) - (r.golesInf ?? 0), r.penaltis), inferioridad: (c, r) => (c.penaltis > 0 ? 1 - (r.golesSup ?? 0) / c.penaltis : null), inferioridad_neta: (c, r) => (c.penaltis > 0 ? 1 - ((r.golesSup ?? 0) - (c.golesInf ?? 0)) / c.penaltis : null), golesInf: de('golesInf'),
 };
 export const NOMBRES_NHL = Object.keys(INDICADORES);
 export const indicadoresNhl = (c, r) => Object.fromEntries(Object.entries(INDICADORES).map(([k, f]) => [k, f(c, r)]).filter(([, v]) => Number.isFinite(v)).map(([k, v]) => [k, red(v)]));
@@ -80,13 +86,13 @@ export const publicadoNhl = async (deporte, t) => new Date(Math.max(...await Pro
 const trae = async (ruta, cols) => { const b = await descargar(ruta); if (!b) throw new Error(`no está ${ruta}`); return columnas(b, cols); };
 // Los partidos de una temporada, con el resultado oficial (en la tanda de penaltis, un gol más para el que gana). deEspn: Map 'fecha|local|visitante' → { id, inicio, neutral } de los de esta temporada en la base; en las anteriores, null.
 export function partidosNhl({ jugadas, calendario: c, jugadores: s, porteros: g }, deEspn = null) {
-  const jugaron = new Map(); for (let i = 0; i < s.n; i++) { const k = `${s.game_id[i]}|${EQUIPO[s.team_abbrev[i]]}`; const m = minutos(s.toi[i]); if (!(m > 0)) continue; const d = s.position[i] === DEFENSA; (jugaron.get(k) || jugaron.set(k, []).get(k)).push({ id: s.player_id[i], v: [s.points[i] ?? 0, d ? 0 : m, d ? m : 0] }); }
-  const empezo = new Map(); for (let i = 0; i < g.n; i++) if (g.starter[i]) empezo.set(`${g.game_id[i]}|${EQUIPO[g.team_abbrev[i]]}`, g.player_id[i]); const r = [];
+  const jugaron = new Map(); const actas = new Map(); const de = (k) => actas.get(k) ?? actas.set(k, { jugadores: [], porteros: [] }).get(k); for (let i = 0; i < s.n; i++) { const k = `${s.game_id[i]}|${EQUIPO[s.team_abbrev[i]]}`; const m = minutos(s.toi[i]); if (!(m > 0)) continue; const d = s.position[i] === DEFENSA; (jugaron.get(k) || jugaron.set(k, []).get(k)).push({ id: s.player_id[i], v: [s.points[i] ?? 0, d ? 0 : m, d ? m : 0] }); de(k).jugadores.push({ id: s.player_id[i], puesto: s.position[i], minutos: m, turnos: s.shifts[i], bloqueos: s.blocked_shots[i], castigo: s.pim[i], mas_menos: s.plus_minus[i] }); }
+  const empezo = new Map(); for (let i = 0; i < g.n; i++) if (g.starter[i]) { const k = `${g.game_id[i]}|${EQUIPO[g.team_abbrev[i]]}`; empezo.set(k, g.player_id[i]); de(k).porteros.push({ id: g.player_id[i], sale: true, minutos: minutos(g.toi[i]), decide: g.decision[i] }); } const r = [];
   for (let i = 0; i < c.n; i++) {
     const x = jugadas.get(c.game_id[i]); if (c.game_type[i] !== 'R' || !x || c.home_score[i] === null) continue; const equipos = [EQUIPO[c.home_team_abbr[i]], EQUIPO[c.away_team_abbr[i]]]; if (!equipos.every(Boolean)) throw new Error(`NHL: equipo desconocido en el partido ${c.game_id[i]}`);
     let id = c.game_id[i]; let inicio = Date.parse(c.game_time[i]); let neutral = false; if (deEspn) { const y = deEspn.get([c.game_date[i], ...equipos].join('|')); if (!y) continue; ({ id, inicio, neutral } = y); }
     const final = [c.home_score[i], c.away_score[i]]; const tres = [0, 1].map((k) => [1, 2, 3].map((p) => x.lados[k][`goles${p}`] ?? 0)); const extra = final.map((n, k) => n - suma(tres[k])); if (extra.some((n) => n < 0) || final[0] === final[1]) continue;
-    r.push({ id, inicio, equipos, neutral, q: tres, extra, lados: x.lados, paradas: x.porteros, porteros: equipos.map((e) => empezo.get(`${c.game_id[i]}|${e}`) ?? null), jugaron: equipos.map((e) => jugaron.get(`${c.game_id[i]}|${e}`) ?? []) });
+    r.push({ id, inicio, equipos, neutral, q: tres, extra, lados: x.lados, paradas: x.porteros, porteros: equipos.map((e) => empezo.get(`${c.game_id[i]}|${e}`) ?? null), jugaron: equipos.map((e) => jugaron.get(`${c.game_id[i]}|${e}`) ?? []), gente: filasNhl(x, equipos.map((e) => de(`${c.game_id[i]}|${e}`)), final) });
   }
   return r.sort((a, b) => a.inicio - b.inicio || a.id - b.id);
 }
@@ -94,14 +100,15 @@ async function partidosEspn(deporte, t) {
   const { rows } = await q(`SELECT id, inicio, neutral, to_char(inicio AT TIME ZONE 'America/New_York', 'YYYY-MM-DD') AS fecha, local_id, visitante_id FROM dep_partidos WHERE deporte = $1 AND temporada = $2 AND estado = 'final'`, [deporte, t]);
   return new Map(rows.map((r) => [[r.fecha, r.local_id, r.visitante_id].join('|'), { id: r.id, inicio: new Date(r.inicio).getTime(), neutral: r.neutral }]));
 }
+const CON_GENTE = JUGADORES.nhl.temporadas; // de las más antiguas no se guarda lo de cada jugador: medido, no mejora nada y ocupa mucho
 export async function temporadasNhl(deporte, desde, hasta, espn = partidosEspn) {
   const nombres = new Map(); const temporadas = [];
   for (let t = desde; t <= hasta; t++) {
-    const [jugadas, calendario, jugadores, porteros, gente] = await Promise.all([leerJugadas(t), trae(FICHEROS.calendario(t), ['game_id', 'game_type', 'game_date', 'game_time', 'home_team_abbr', 'away_team_abbr', 'home_score', 'away_score']), trae(FICHEROS.jugadores(t), ['game_id', 'team_abbrev', 'player_id', 'position', 'points', 'toi']), trae(FICHEROS.porteros(t), ['game_id', 'team_abbrev', 'player_id', 'starter']), trae(FICHEROS.nombres(t), ['player_id', 'full_name'])]);
-    for (let i = 0; i < gente.n; i++) nombres.set(gente.player_id[i], gente.full_name[i]); temporadas.push({ t, juegos: partidosNhl({ jugadas, calendario, jugadores, porteros }, t === hasta ? await espn(deporte, t) : null) });
+    const [calendario, jugadores, porteros, gente] = await Promise.all([trae(FICHEROS.calendario(t), ['game_id', 'game_type', 'game_date', 'game_time', 'home_team_abbr', 'away_team_abbr', 'home_score', 'away_score']), trae(FICHEROS.jugadores(t), ['game_id', 'team_abbrev', 'player_id', 'home_away', 'position', 'points', 'toi', 'shifts', 'blocked_shots', 'pim', 'plus_minus']), trae(FICHEROS.porteros(t), ['game_id', 'team_abbrev', 'player_id', 'starter', 'toi', 'decision']), trae(FICHEROS.nombres(t), ['player_id', 'full_name'])]); const lado = new Map(); for (let i = 0; i < jugadores.n; i++) lado.set(`${jugadores.game_id[i]}|${jugadores.player_id[i]}`, jugadores.home_away[i] === 'home' ? 0 : 1); const jugadas = await leerJugadas(t, (g, id) => lado.get(`${g}|${id}`));
+    for (let i = 0; i < gente.n; i++) nombres.set(gente.player_id[i], gente.full_name[i]); const juegos = partidosNhl({ jugadas, calendario, jugadores, porteros }, t === hasta ? await espn(deporte, t) : null); if (t <= hasta - CON_GENTE) for (const j of juegos) j.gente = null; temporadas.push({ t, juegos });
   }
   const extra = diaNhl(temporadas, nombres);
-  return { temporadas: temporadas.map(({ t, juegos }) => ({ t, datos: new Map(juegos.flatMap((j) => j.equipos.map((e, k) => [`${j.id}|${e}`, indicadoresNhl(j.lados[k], j.lados[1 - k])]))), hoy: new Map(juegos.map((j) => [j.id, j.hoy])), juegos: juegos.map(({ id, inicio, equipos, neutral, q: tres, extra: e }) => ({ id, inicio, equipos, neutral, q: tres, extra: e })) })), extra };
+  return { nombres, temporadas: temporadas.map(({ t, juegos }) => ({ t, gente: t <= hasta - CON_GENTE ? null : new Map(juegos.flatMap((j) => j.equipos.map((e, k) => [`${j.id}|${e}`, j.gente[k]]))), delante: new Map(juegos.flatMap((j) => j.equipos.map((e, k) => [`${j.id}|${e}`, { portero: j.porteros[k] }]))), datos: new Map(juegos.flatMap((j) => j.equipos.map((e, k) => [`${j.id}|${e}`, indicadoresNhl(j.lados[k], j.lados[1 - k])]))), hoy: new Map(juegos.map((j) => [j.id, j.hoy])), juegos: juegos.map(({ id, inicio, equipos, neutral, q: tres, extra: e }) => ({ id, inicio, equipos, neutral, q: tres, extra: e })) })), extra };
 }
 
 // ───────── hockey universitario ─────────

@@ -23,9 +23,9 @@ export function lineaDeValores(x, lineaDe, ahora) {
   return { linea, de: x.length, cumplidos: cumple.filter(Boolean).length, ...rachas(cumple),
     ...(ahora === null ? { promedio: null, ahora: null } : { promedio: decimal(total), ahora: decimal(ahora) }) };
 }
-// La línea de un mercado con número: el ,5 justo debajo de lo que se espera hoy. desde: lo mínimo para que ese mercado salga; basta con que llegue su promedio o lo de hoy. margen: puede ser negativa (los hándicaps).
+// La línea de un mercado con número: el ,5 justo debajo de lo que se espera hoy. desde: lo mínimo para que ese mercado salga; basta con que llegue su promedio o lo de hoy. Quien no lo ha hecho nunca en la temporada no tiene línea. margen: puede ser negativa (los hándicaps).
 export function lineaDeHoy(x, ahora, { desde = 0.5, margen = false } = {}) {
-  if (!x.length || !Number.isFinite(ahora)) return null; const hoy = decimal(ahora); if (!margen && (hoy < 0.5 || Math.max(media(x), hoy) < desde)) return null; return lineaDeValores(x, () => medioPunto(hoy), hoy);
+  if (!x.length || !Number.isFinite(ahora)) return null; const hoy = decimal(ahora); if (!margen && (hoy < 0.5 || !(media(x) > 0) || Math.max(media(x), hoy) < desde)) return null; return lineaDeValores(x, () => medioPunto(hoy), hoy);
 }
 // Los mercados de sí o no: solo tienen línea si lo ha hecho en la mitad de sus partidos o más.
 export const siONo = (promedio) => (promedio >= 0.5 ? 1 : null);

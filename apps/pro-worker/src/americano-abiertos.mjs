@@ -1,47 +1,53 @@
 // Fútbol americano (NFL y NCAAF), partido a partido, para el cálculo con rival (cruces.mjs). Datos abiertos de SportsDataverse (https://github.com/sportsdataverse/sportsdataverse-data) y nflverse (https://github.com/nflverse/nflverse-data), CC-BY-4.0. Se publican una vez al día, con la temporada entera.
 import { cambioHoy, conFaltas, faltanHoy, guardable, seguirPlantillas } from './bajas.mjs';
+import { DEL_EQUIPO, conDefensa, ficherosJugadores, jugadoresAmericano, sumaEquipo } from './americano-jugadores.mjs';
 import { columnas, descargar, publicado } from './nba-abiertos.mjs';
 
 const NFLVERSE = 'https://github.com/nflverse/nflverse-data/releases/download'; const DIA = 864e5; const suma = (v) => v.reduce((a, b) => a + b, 0);
-// Los ficheros de estadísticas de equipo: [carpeta, nombre, columna del equipo, { indicador nuestro: su columna }]. Los tres últimos indicadores de cada partido que no salen de una sola columna los calcula indicadoresDe().
+// Los ficheros de estadísticas de equipo: [carpeta, nombre, columna del equipo, { indicador nuestro: su columna }]. Los que no salen de una sola columna los calcula indicadoresDe(); los que hay que sumar jugador a jugador, sumaEquipo().
 const ESTADISTICAS = {
   avanzado: ['adv_team', 'adv_team', 'pos_team_id', { jugadas: 'scrimmage_plays', yardas_jugada: 'yards_per_play', epa_jugada: 'EPA_per_play', epa: 'EPA_overall_off', epa_pase: 'EPA_passing_per_play', epa_carrera: 'EPA_rushing_per_play', yardas_pase: 'yards_per_dropback', yardas_carrera: 'yards_per_rush', explosivas: 'EPA_explosive_rate', epa_sin_explosivas: 'EPA_non_explosive_per_play', pase: 'passes_rate',
-    primeros_jugada: 'first_downs_created_rate', castigo_yardas: 'penalty_yards', epa_especiales: 'EPA_special_teams', epa_patadas: 'EPA_fg', epa_despejes: 'EPA_punt', epa_saques: 'EPA_kickoff', carreras_paradas: 'rushing_stuff_rate', carreras_abiertas: 'rushing_opportunity_rate', yardas_linea: 'line_yards_per_carry', _abiertas: 'open_field_yards', _carreras: 'rushes', _captura: 'sack_yards', _pases: 'passes' }],
+    primeros_jugada: 'first_downs_created_rate', castigo_yardas: 'penalty_yards', epa_especiales: 'EPA_special_teams', epa_patadas: 'EPA_fg', epa_despejes: 'EPA_punt', epa_saques: 'EPA_kickoff', carreras_paradas: 'rushing_stuff_rate', carreras_abiertas: 'rushing_opportunity_rate', yardas_linea: 'line_yards_per_carry', _abiertas: 'open_field_yards', _carreras: 'rushes', _captura: 'sack_yards', _pases: 'passes', primeros_pase: 'passing_first_downs_created', primeros_carrera: 'rushing_first_downs_created', primeros_castigo: 'penalty_first_downs_created', castigos: 'penalties' }],
   situaciones: ['adv_situational', 'adv_situational', 'pos_team_id', { exito: 'EPA_success_rate', exito_pase: 'EPA_success_pass_rate', exito_carrera: 'EPA_success_rush_rate', exito_tercer: 'EPA_success_rate_third', exito_zona_roja: 'EPA_success_rate_rz', epa_primeros: 'EPA_early_down_per_play', epa_ultimos: 'EPA_late_down_per_play', exito_normal: 'EPA_success_standard_down_rate', exito_obligado: 'EPA_success_passing_down_rate', pase_primeros: 'early_down_pass_rate' }],
-  perdidas: ['adv_turnover', 'adv_turnover', 'pos_team_id', { perdidas: 'turnovers', perdidas_esperadas: 'expected_turnovers' }],
+  perdidas: ['adv_turnover', 'adv_turnover', 'pos_team_id', { perdidas: 'turnovers', perdidas_esperadas: 'expected_turnovers', robos: 'takeaways', diferencia_perdidas: 'turnover_margin' }],
   series: ['adv_drives', 'adv_drives', 'pos_team_id', { campo: 'avg_field_position', jugadas_serie: 'plays_per_drive', yardas_serie: 'yards_per_drive', series: 'drives', aprovechado: 'drive_total_gained_yards_rate' }],
   defensa: ['adv_defensive', 'adv_defensive', 'def_pos_team_id', { caos: 'havoc_total_rate', perdida_yardas: 'TFL' }],
-  caja: ['team_box', 'team_box', 'team_id', { primeros: 'firstDowns', yardas: 'totalYards', _tercer: 'thirdDownEff', _completos: 'completionAttempts', _balon: 'possessionTime' }],
+  caja: ['team_box', 'team_box', 'team_id', { primeros: 'firstDowns', yardas: 'totalYards', _tercer: 'thirdDownEff', _cuarto: 'fourthDownEff', _completos: 'completionAttempts', _balon: 'possessionTime', yardas_aereas: 'netPassingYards', yardas_pase_intento: 'yardsPerPass', yardas_terrestres: 'rushingYards', acarreos: 'rushingAttempts', yardas_acarreo: 'yardsPerRushAttempt', interceptados: 'interceptions', perdidos: 'fumblesLost' }],
 };
-const DERIVADOS = ['puntos', 'puntos_serie', 'tercer', 'completos', 'balon', 'captura', 'campo_abierto'];
-export const NOMBRES_AMERICANO = [...DERIVADOS, ...Object.values(ESTADISTICAS).flatMap(([, , , c]) => Object.keys(c).filter((k) => k[0] !== '_'))];
+const DERIVADOS = ['puntos', 'puntos1', 'puntos2', 'puntos3', 'puntos4', 'puntos_serie', 'tercer', 'cuarto', 'cuartos', 'zona_roja', 'zonas_rojas', 'completos', 'pases', 'balon', 'captura', 'campo_abierto'];
+export const NOMBRES_AMERICANO = [...DERIVADOS, ...DEL_EQUIPO, ...Object.values(ESTADISTICAS).flatMap(([, , , c]) => Object.keys(c).filter((k) => k[0] !== '_'))];
 
-const RAIZ = { nfl: 'espn_nfl', ncaaf: 'espn_cfb' };
+const RAIZ = { nfl: 'espn_nfl', ncaaf: 'espn_cfb' }; const SERIES = ['drive.id', 'drive.team.id', 'drive.isScore', 'start.yardsToEndzone'];
 const ficheros = (deporte, t) => ({
   ...Object.fromEntries(Object.entries(ESTADISTICAS).map(([k, [carpeta, nombre, equipo, cols]]) => [k, [`${RAIZ[deporte]}_${carpeta}/${nombre}_${t}.parquet`, ['game_id', equipo, ...Object.values(cols)]]])),
-  ...(deporte === 'nfl' ? { jugadas: [`source_espn_nfl_pbp/play_by_play_${t}.parquet`, ['source_game_id', 'awayScore', 'homeScore', 'period.number']], lados: [`espn_nfl_team_box/team_box_${t}.parquet`, ['game_id', 'team_id', 'home_away']] }
-    : { calendario: [`espn_cfb_schedules/cfb_schedule_${t}.parquet`, ['game_id', 'game_date', 'neutral_site', 'home_id', 'away_id', 'home_score', 'away_score', 'status']], periodos: [`espn_cfb_linescores/linescores_${t}.parquet`, ['game_id', 'team_id', 'period', 'value']] }),
+  ...(deporte === 'nfl' ? { jugadas: [`source_espn_nfl_pbp/play_by_play_${t}.parquet`, ['source_game_id', 'awayScore', 'homeScore', 'period.number', ...SERIES]], lados: [`espn_nfl_team_box/team_box_${t}.parquet`, ['game_id', 'team_id', 'home_away']] }
+    : { calendario: [`espn_cfb_schedules/cfb_schedule_${t}.parquet`, ['game_id', 'game_date', 'neutral_site', 'home_id', 'away_id', 'home_score', 'away_score', 'status']], periodos: [`espn_cfb_linescores/linescores_${t}.parquet`, ['game_id', 'team_id', 'period', 'value']], jugadas: [`source_espn_cfb_pbp/play_by_play_${t}.parquet`, ['source_game_id', ...SERIES]] }),
 });
 const CALENDARIO_NFL = [`${NFLVERSE}/schedules/games.parquet`, ['season', 'week', 'gameday', 'gametime', 'home_team', 'away_team', 'home_score', 'away_score', 'location', 'espn', 'home_qb_id', 'away_qb_id', 'roof', 'game_id']];
 const LANZADORES = (t) => [`${NFLVERSE}/stats_player/stats_player_week_${t}.parquet`, ['player_id', 'season', 'week', 'position', 'attempts', 'sacks_suffered', 'passing_epa', 'rushing_epa', 'receiving_epa']]; const IDS_NFL = [`${NFLVERSE}/players/players.parquet`, ['gsis_id', 'pfr_id', 'espn_id']]; const MINUTOS_NFL = (t) => [`${NFLVERSE}/snap_counts/snap_counts_${t}.parquet`, ['game_id', 'pfr_player_id', 'player', 'position', 'team', 'offense_pct', 'defense_pct']];
 const JUGADORES_NCAAF = (t) => [`espn_cfb_player_box/player_box_${t}.parquet`, ['game_id', 'team_id', 'athlete_id', 'athlete_name', 'category', 'passingYards', 'passingTouchdowns', 'interceptions', 'rushingYards', 'receivingYards', 'totalTackles', 'sacks', 'tacklesForLoss', 'passesDefended']];
 const trae = async ([ruta, cols]) => { const b = await descargar(ruta); if (!b) throw new Error(`no está ${ruta}`); return columnas(b, cols); };
 // Cuándo se publicó lo último de lo que se usa: cambia si hay algo nuevo.
-export const publicadoAmericano = async (deporte, t) => new Date(Math.max(...await Promise.all([...Object.values(ficheros(deporte, t)), ...(deporte === 'nfl' ? [CALENDARIO_NFL, LANZADORES(t), MINUTOS_NFL(t)] : [JUGADORES_NCAAF(t)])].map(([ruta]) => publicado(ruta))))).toISOString();
+export const publicadoAmericano = async (deporte, t) => new Date(Math.max(...await Promise.all([...Object.values(ficheros(deporte, t)), ...(deporte === 'nfl' ? [CALENDARIO_NFL, LANZADORES(t), MINUTOS_NFL(t)] : [JUGADORES_NCAAF(t)]), ...Object.values(ficherosJugadores(deporte, t)).map((r) => [r])].map(([ruta]) => publicado(ruta))))).toISOString();
 
 const parte = (v, sep) => { const m = String(v ?? '').match(new RegExp(`^(\\d+)${sep}(\\d+)$`)); return m ? [Number(m[1]), Number(m[2])] : [null, null]; }; const entre = (a, b) => (Number.isFinite(a) && b > 0 ? a / b : null);
-// Lo que hizo cada equipo en cada partido: Map 'partido|equipo' → { indicador: n }. puntos: Map 'partido|equipo' → puntos sin prórroga. Lo que la fuente no trae no sale.
-function indicadoresDe(f, puntos) {
-  const out = new Map();
+// Las veces que un equipo entra en las últimas 20 yardas y las que saca puntos de ellas: Map 'partido|equipo' → [veces, con puntos].
+function zonaRoja(p) {
+  const series = new Map(); for (let i = 0; i < p.n; i++) { const y = p['start.yardsToEndzone'][i]; if (p['drive.id'][i] && y > 0 && y <= 20) series.set(p['drive.id'][i], [`${Number(p.source_game_id[i])}|${Number(p['drive.team.id'][i])}`, p['drive.isScore'][i] ? 1 : 0]); }
+  const r = new Map(); for (const [k, si] of series.values()) { const x = r.get(k) ?? r.set(k, [0, 0]).get(k); x[0]++; x[1] += si; } return r;
+}
+// Lo que hizo cada equipo en cada partido: Map 'partido|equipo' → { indicador: n }. cuartos: Map 'partido|equipo' → puntos en cada cuarto, sin prórroga; gente: Map 'partido|equipo' → lo que hizo cada jugador (americano-jugadores.mjs). Lo que la fuente no trae no sale.
+function indicadoresDe(f, cuartos, gente) {
+  const out = new Map(); const roja = zonaRoja(f.jugadas);
   for (const [k, [, , equipo, cols]] of Object.entries(ESTADISTICAS)) { const x = f[k]; for (let i = 0; i < x.n; i++) { const id = `${Number(x.game_id[i])}|${Number(x[equipo][i])}`; let d = out.get(id); if (!d) out.set(id, d = {}); for (const [n, c] of Object.entries(cols)) { const v = x[c][i]; if (v !== null && v !== '') d[n] = n[0] === '_' ? v : Number(v); } } }
   for (const [id, d] of out) {
-    if (!puntos.has(id) || !Number.isFinite(d.jugadas) && !Number.isFinite(d.primeros)) { out.delete(id); continue; } const p = puntos.get(id); const [min, seg] = parte(d._balon, ':');
-    Object.assign(d, { puntos: p, puntos_serie: entre(p, d.series), tercer: entre(...parte(d._tercer, '-')), completos: entre(...parte(d._completos, '/')), balon: min === null ? null : min + seg / 60, captura: entre(d._captura, d._pases), campo_abierto: entre(d._abiertas, d._carreras) });
+    if (!cuartos.has(id) || !Number.isFinite(d.jugadas) && !Number.isFinite(d.primeros)) { out.delete(id); continue; } const c4 = cuartos.get(id); const p = suma(c4); const [min, seg] = parte(d._balon, ':'); const z = roja.get(id); const [, cuartas] = parte(d._cuarto, '-'); const suyos = gente.get(id);
+    Object.assign(d, suyos ? sumaEquipo(suyos) : {}, { puntos: p, ...Object.fromEntries(c4.map((n, i) => [`puntos${i + 1}`, n])), cuarto: entre(...parte(d._cuarto, '-')), cuartos: cuartas, zona_roja: z ? z[1] / z[0] : null, zonas_rojas: z?.[0] ?? 0, pases: parte(d._completos, '/')[1], puntos_serie: entre(p, d.series), tercer: entre(...parte(d._tercer, '-')), completos: entre(...parte(d._completos, '/')), balon: min === null ? null : min + seg / 60, captura: entre(d._captura, d._pases), campo_abierto: entre(d._abiertas, d._carreras) });
     for (const c of Object.keys(d)) if (c[0] === '_' || !Number.isFinite(d[c])) delete d[c]; else d[c] = Math.round(d[c] * 1e4) / 1e4;
   }
   return out;
 }
-const enPuntos = (juegos) => new Map(juegos.flatMap((j) => j.equipos.map((e, k) => [`${j.id}|${e}`, suma(j.q[k])])));
+const enCuartos = (juegos) => new Map(juegos.flatMap((j) => j.equipos.map((e, k) => [`${j.id}|${e}`, j.q[k]])));
 
 function juegosNcaaf({ calendario: c, periodos: l }) {
   const por = new Map(); for (let i = 0; i < l.n; i++) { const k = `${Number(l.game_id[i])}|${Number(l.team_id[i])}`; (por.get(k) || por.set(k, {}).get(k))[Number(l.period[i])] = Number(l.value[i]); } const r = [];
@@ -108,21 +114,25 @@ export function hoyAmericano(deporte, extra, { equipos, inicio, neutral, qb = [n
   return conFaltas(!nfl ? { dif: [], suma: [] } : rasgosHoy(equipos.map((e, k) => (qb[k] === null || !(e in extra.medias) ? 0 : (extra.valores[qb[k]] ?? extra.suplente) - extra.medias[e])), equipos.map((e, k) => descansoDe(inicio, anteriores[k])), neutral ? 0 : extra.techos[equipos[0]] ?? 0), falta);
 }
 
-// Las temporadas de `desde` a `hasta`: { temporadas: [{ t, juegos, datos, hoy }], extra }, como las quiere ajustarCruces().
+// Las temporadas de `desde` a `hasta`: { temporadas: [{ t, juegos, datos, hoy, gente, del }], extra }, como las quieren ajustarCruces() y ajustarGente(). gente: lo que hizo cada jugador; null en las temporadas en las que casi ningún partido trae su defensa (NCAAF, hasta 2023).
 export async function temporadasAmericano(deporte, desde, hasta) {
-  const anyos = Array.from({ length: hasta - desde + 1 }, (_, i) => desde + i); const nfl = deporte === 'nfl'; const cal = nfl ? await trae(CALENDARIO_NFL) : null; const temporadas = [];
-  for (const t of anyos) { const f = Object.fromEntries(await Promise.all(Object.entries(ficheros(deporte, t)).map(async ([k, x]) => [k, await trae(x)]))); const juegos = (nfl ? juegosNfl(f, cal, t) : juegosNcaaf(f)).sort((a, b) => a.inicio - b.inicio || a.id - b.id); if (!juegos.length) throw new Error(`${deporte} ${t}: ningún partido con sus cuartos`); temporadas.push({ t, juegos, datos: indicadoresDe(f, enPuntos(juegos)) }); }
-  let extra = null; const nombres = new Map();
+  const anyos = Array.from({ length: hasta - desde + 1 }, (_, i) => desde + i); const nfl = deporte === 'nfl'; const cal = nfl ? await trae(CALENDARIO_NFL) : null; const temporadas = []; const nombres = new Map(); const ids = nfl ? await trae(IDS_NFL) : null; const espnDe = new Map(); const espnPfr = new Map(); const pfrDe = new Map();
+  if (nfl) for (let i = 0; i < ids.n; i++) { const e = Number(ids.espn_id[i]); if (e > 0) { if (ids.gsis_id[i]) espnDe.set(ids.gsis_id[i], e); if (ids.pfr_id[i]) espnPfr.set(ids.pfr_id[i], e); } if (ids.pfr_id[i] && ids.gsis_id[i]) pfrDe.set(ids.gsis_id[i], ids.pfr_id[i]); }
+  for (const t of anyos) {
+    const f = Object.fromEntries(await Promise.all(Object.entries(ficheros(deporte, t)).map(async ([k, x]) => [k, await trae(x)]))); const juegos = (nfl ? juegosNfl(f, cal, t) : juegosNcaaf(f)).sort((a, b) => a.inicio - b.inicio || a.id - b.id); if (!juegos.length) throw new Error(`${deporte} ${t}: ningún partido con sus cuartos`);
+    const gente = await jugadoresAmericano(deporte, t, nfl ? { espnDe, espnPfr, partidoDe: new Map(juegos.map((j) => [j.nfl, { id: j.id, equipos: Object.fromEntries(j.siglas.map((x, k) => [x, j.equipos[k]])) }])) } : null, nombres); const datos = indicadoresDe(f, enCuartos(juegos), gente); const suyos = juegos.flatMap((j) => j.equipos.map((e) => gente.get(`${j.id}|${e}`))); const completa = suyos.filter((l) => l && conDefensa(l)).length >= 0.8 * suyos.length;
+    for (const l of gente.values()) for (const x of l) x.papel = 'jugador'; temporadas.push({ t, juegos, datos, gente: completa ? gente : null });
+  }
+  let extra = null;
   if (nfl) {
-    const [ids, ...semanas] = await Promise.all([trae(IDS_NFL), ...[desde - 2, desde - 1, ...anyos].map((t) => trae(LANZADORES(t)))]); const espnDe = new Map(); for (let i = 0; i < ids.n; i++) if (ids.gsis_id[i] && Number(ids.espn_id[i]) > 0) espnDe.set(ids.gsis_id[i], Number(ids.espn_id[i]));
+    const semanas = await Promise.all([desde - 2, desde - 1, ...anyos].map((t) => trae(LANZADORES(t))));
     const hechos = new Map(); for (const x of semanas) for (let i = 0; i < x.n; i++) { const n = (x.attempts[i] ?? 0) + (x.sacks_suffered[i] ?? 0); if (x.position[i] === 'QB' && n > 0) (hechos.get(x.player_id[i]) || hechos.set(x.player_id[i], []).get(x.player_id[i])).push({ t: x.season[i], s: x.week[i], n, epa: (x.passing_epa[i] ?? 0) + (x.rushing_epa[i] ?? 0) }); }
     for (const l of hechos.values()) l.sort((a, b) => orden(a.t, a.s) - orden(b.t, b.s)); extra = diaNfl(temporadas, hechos, espnDe);
-    const pfrDe = new Map(); const espnPfr = new Map(); for (let i = 0; i < ids.n; i++) if (ids.pfr_id[i]) { if (ids.gsis_id[i]) pfrDe.set(ids.gsis_id[i], ids.pfr_id[i]); if (Number(ids.espn_id[i]) > 0) espnPfr.set(ids.pfr_id[i], Number(ids.espn_id[i])); }
     const epa = new Map(); for (const x of semanas) for (let i = 0; i < x.n; i++) if (x.position[i] !== 'QB' && pfrDe.has(x.player_id[i])) epa.set(`${pfrDe.get(x.player_id[i])}|${x.season[i]}|${x.week[i]}`, (x.receiving_epa[i] ?? 0) + (x.rushing_epa[i] ?? 0));
     const minutos = new Map(); for (const { t, juegos } of temporadas) for (const [k, l] of minutosNfl(await trae(MINUTOS_NFL(t)), espnPfr, epa, t, new Map(juegos.map((j) => [j.nfl, j.semana])), nombres)) minutos.set(k, l);
     extra.plantillas = sumarFaltas(temporadas, (j, k) => minutos.get(`${j.nfl}|${j.siglas[k]}`), nombres, false);
   } else {
     const hechos = new Map(); for (const { t } of temporadas) for (const [k, l] of hechosNcaaf(await trae(JUGADORES_NCAAF(t)), nombres)) hechos.set(k, l); extra = { plantillas: sumarFaltas(temporadas, (j, k) => hechos.get(`${j.id}|${j.equipos[k]}`), nombres, true) };
   }
-  return { temporadas: temporadas.map(({ t, juegos, datos }) => ({ t, juegos, datos, hoy: new Map(juegos.map((j) => [j.id, j.hoy ?? { dif: [], suma: [] }])) })), extra };
+  return { temporadas: temporadas.map(({ t, juegos, datos, gente }) => ({ t, juegos, datos, gente, del: new Map(juegos.map((j) => [j.id, nfl ? [j.techo] : []])), hoy: new Map(juegos.map((j) => [j.id, j.hoy ?? { dif: [], suma: [] }])) })), extra, casa: extra.techos && Object.fromEntries(Object.entries(extra.techos).map(([e, n]) => [e, [n]])) };
 }

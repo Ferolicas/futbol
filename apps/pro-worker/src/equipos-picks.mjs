@@ -40,10 +40,10 @@ export function lineaDeHoy(l, k, hoy, sinRival = false) {
   const x = hoy ? conLinea(l, deHoy(l.mercado, hoy[l.ambito], k)) : l; return x.linea === null ? null : x;
 }
 
-const CON_LISTA = new Set(['nfl', 'nhl', 'mlb', 'ncaaf']); // en la universitaria ESPN solo apunta a unos pocos
+export const CON_LISTA = new Set(['nfl', 'nhl', 'mlb', 'ncaaf']); // en la universitaria ESPN solo apunta a unos pocos
 // Los que faltan hoy y los que vuelven: los que son duda y los que han salido de la lista en los últimos días. Se guarda cuándo se vio a cada uno en ella. lista: la de leerBajas (picks.mjs).
 const VUELVE = 4; // días
-async function bajasDe(deporte, lista) {
+export async function bajasDe(deporte, lista) {
   const fuera = lista.filter((x) => x.fuera); await q(`INSERT INTO dep_bajas (deporte, jugador_id, nombre, equipo_id) SELECT DISTINCT ON (id) $1, id, nombre, equipo FROM jsonb_to_recordset($2::jsonb) AS x(id int, nombre text, equipo int) ON CONFLICT (deporte, jugador_id) DO UPDATE SET visto = now(), nombre = EXCLUDED.nombre, equipo_id = EXCLUDED.equipo_id`, [deporte, JSON.stringify(fuera)]);
   const { rows } = await q(`SELECT jugador_id AS id, nombre, equipo_id AS equipo FROM dep_bajas WHERE deporte = $1 AND visto > now() - interval '${VUELVE} days' AND jugador_id <> ALL($2)`, [deporte, fuera.map((x) => x.id)]); return { fuera, vuelven: [...lista.filter((x) => !x.fuera), ...rows] };
 }

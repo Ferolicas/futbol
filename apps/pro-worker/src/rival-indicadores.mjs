@@ -1,4 +1,4 @@
-// Una vez al día, cuando se publican: descarga lo que hizo cada equipo en cada partido, guarda lo de esta temporada y mide con ella y las anteriores cuánto cuenta cada cosa en el partido de hoy (cruces.mjs). Fútbol americano, béisbol y hockey. Se ejecuta en un proceso aparte (medirRival) para no parar los partidos en vivo.
+// Una vez al día, cuando se publican: descarga lo que hizo cada equipo y cada jugador en cada partido, guarda lo de los equipos de esta temporada y mide con ella y las anteriores cuánto cuenta cada cosa en el partido de hoy, para los equipos (cruces.mjs) y para los jugadores (jugadores-cruces.mjs). Fútbol americano, béisbol y hockey. Se ejecuta en un proceso aparte (medirRival) para no parar los partidos en vivo.
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -8,6 +8,8 @@ import { NOMBRES_UNIVERSITARIO, publicadoUniversitario, temporadasUniversitario 
 import { CALCULO, ajustarCruces } from './cruces.mjs';
 import { pool, q } from './db.mjs';
 import { guardarCajas } from './equipos.mjs';
+import { ajustarGente } from './jugadores-cruces.mjs';
+import { JUGADORES } from './jugadores-datos.mjs';
 import { NOMBRES_NCAAH, NOMBRES_NHL, publicadoNcaah, publicadoNhl, temporadasNcaah, temporadasNhl } from './hockey-abiertos.mjs';
 
 const ANTERIORES = 6; // la más antigua solo sirve de punto de partida
@@ -23,12 +25,17 @@ const temporadaDe = async (deporte) => (await q("SELECT max(temporada) AS t FROM
 export async function publicadoRival(deporte) { const t = await temporadaDe(deporte); return t ? `${CALCULO}|${await FUENTES[deporte].publicado(deporte, t)}` : null; }
 
 async function medir(deporte) {
-  const t = await temporadaDe(deporte); const f = FUENTES[deporte]; const { temporadas, extra } = await f.temporadas(deporte, t - (f.anteriores ?? ANTERIORES), t); const { juegos, datos } = temporadas.at(-1);
+  const t = await temporadaDe(deporte); const f = FUENTES[deporte]; const { temporadas, extra, nombres, casa } = await f.temporadas(deporte, t - (f.anteriores ?? ANTERIORES), t); const { juegos, datos } = temporadas.at(-1);
   const guardados = await guardarCajas(pool, deporte, [...datos].map(([k, d]) => { const [partido_id, equipo_id] = k.split('|').map(Number); return { partido_id, equipo_id, datos: d }; }));
   if (f.neutral) await q('UPDATE dep_partidos p SET neutral = x.neutral FROM jsonb_to_recordset($2::jsonb) AS x(id int, neutral boolean) WHERE p.deporte = $1 AND p.id = x.id AND p.neutral <> x.neutral', [deporte, JSON.stringify(juegos.map((j) => ({ id: j.id, neutral: j.neutral })))]);
-  const r = ajustarCruces(deporte, temporadas, f.nombres); if (r.modelo) await q('INSERT INTO tendencia_pesos (deporte, casos, mercados) VALUES ($1, $2, $3) ON CONFLICT (deporte) DO UPDATE SET creado = now(), casos = EXCLUDED.casos, mercados = EXCLUDED.mercados', [`${deporte}-rival`, r.casos, JSON.stringify({ ...r.modelo, extra, calculo: CALCULO })]);
-  return { temporada: t, guardados, partidos: juegos.length, casos: r.casos, error: r.error };
+  const r = ajustarCruces(deporte, temporadas, f.nombres); if (r.modelo) await guardar(`${deporte}-rival`, r.casos, { ...r.modelo, extra, calculo: CALCULO });
+  const c = JUGADORES[deporte]; const conGente = temporadas.filter((x) => x.gente).slice(-(c?.temporadas ?? 0)); let jugadores; if (c && conGente.length > 1) { const g = ajustarGente(c, conGente, f.nombres); await guardar(`${deporte}-jugadores`, g.casos, { ...g.modelo, ...(nombres ? { nombres: suyos(g.modelo, nombres) } : {}), ...(casa ? { casa } : {}), calculo: CALCULO }); jugadores = { casos: g.casos, error: g.error }; }
+  return { temporada: t, guardados, partidos: juegos.length, casos: r.casos, error: r.error, jugadores };
 }
+
+const guardar = (deporte, casos, mercados) => q('INSERT INTO tendencia_pesos (deporte, casos, mercados) VALUES ($1, $2, $3) ON CONFLICT (deporte) DO UPDATE SET creado = now(), casos = EXCLUDED.casos, mercados = EXCLUDED.mercados', [deporte, casos, JSON.stringify(mercados)]);
+// Cómo se llaman los del modelo, donde la fuente los numera a su manera.
+const suyos = (m, nombres) => Object.fromEntries([...new Set([...Object.keys(m.jugadores), ...Object.values(m.delante).flatMap(Object.keys), ...Object.values(m.plantillas).flatMap((l) => l.map((j) => String(j.id)))])].filter((id) => nombres.has(Number(id))).map((id) => [id, nombres.get(Number(id))]));
 
 const AQUI = fileURLToPath(import.meta.url);
 export async function medirRival(deporte) { const { stdout } = await promisify(execFile)(process.execPath, ['--max-old-space-size=900', AQUI, deporte], { env: process.env, timeout: 600000, maxBuffer: 1 << 24 }); return JSON.parse(stdout.trim().split('\n').at(-1)); }

@@ -8,7 +8,9 @@ import { guardarHandicap, handicapAmericano } from './casa.mjs';
 import { conOU, guardarLineasCasa, lineasBet365, lineasCasa, lineasDK } from './ou.mjs';
 import { DEPORTES_ESPN, filasCuotasBet365, filasCuotasEspn, lineasEspn, resultadoEspn } from './espn-deportes.mjs';
 import { casasDe, ofertasEquipoEspn } from './equipos-cuotas.mjs';
-import { generarEquipos } from './equipos-picks.mjs';
+import { CON_LISTA, bajasDe, generarEquipos } from './equipos-picks.mjs';
+import { CALCULO } from './cruces.mjs';
+import { JUGADORES, hoyJugadores } from './jugadores-datos.mjs';
 import { anularEquipo, liquidarEquipo, totalesDe } from './equipos.mjs';
 import { MODELOS, cambios } from './tendencia.mjs';
 import { EQUIPOS } from './equipos-calculo.mjs';
@@ -192,17 +194,23 @@ async function cuotasApi(deporte, p) {
 
 // ───────── líneas de los jugadores (cálculo en espn-deportes.mjs) ─────────
 // Como en la NBA: se guarda la línea de cada jugador de los dos equipos, con la cuota de la casa si da esa misma (la primera queda fija).
-// bajas: { fuera, duda } o null si no hay lista; los que están fuera no llevan líneas ese día. En la NCAAF no la hay: el que faltó al último partido de su equipo no las lleva hasta que vuelva.
+// bajas: { fuera, duda } o null si no hay lista (sin decirlo, se pide); los que están fuera no llevan líneas ese día. En la NCAAF no la hay: el que faltó al último partido de su equipo no las lleva hasta que vuelva.
 // En la MLB muchos bajan a las menores sin salir de la lista, y en la universitaria no hay lista: solo las lleva quien ha jugado alguno de los últimos partidos de su equipo, y las de lanzador, quien va a abrir.
 const CON_BAJAS = new Set(['nfl', 'nhl', 'mlb']); const RECIENTES = { mlb: 5, ncaabe: 5 };
 let cola = Promise.resolve(); // de una en una: los análisis y la vigilancia de bajas no se pisan
 export function generarJugadoresEspn(...args) { const r = cola.then(() => generarFijas(...args)); cola = r.catch(() => {}); return r; }
-async function generarFijas(deporte, ids, bajas) {
-  const { rows: partidos } = await q(`SELECT id, temporada, local_id, visitante_id, abridores FROM dep_partidos WHERE deporte = $1 AND id = ANY($2) AND estado = 'programado'`, [deporte, ids]); if (!partidos.length) return 0;
+// Lo que se espera de cada jugador en cada partido que viene, con todos los indicadores de su deporte (jugadores-datos.mjs). null si aún no se ha medido con el cálculo de ahora.
+async function esperadoEspn(deporte, bajas) {
+  if (!JUGADORES[deporte]) return null; const { rows: [m] } = await q("SELECT mercados FROM tendencia_pesos WHERE deporte = $1 AND mercados->>'calculo' = $2", [`${deporte}-jugadores`, String(CALCULO)]); if (!m) return null;
+  const lista = CON_LISTA.has(deporte) ? bajas ?? await descargarBajas(WEB(deporte)) : null; const faltan = lista ? await bajasDe(deporte, lista.lista) : undefined; const hoy = hoyJugadores(deporte, m.mercados); return (p) => hoy({ ...p, bajas: faltan });
+}
+async function generarFijas(deporte, ids, bajas = undefined) {
+  if (bajas === undefined) bajas = CON_BAJAS.has(deporte) ? await descargarBajas(WEB(deporte)) : null;
+  const { rows: partidos } = await q(`SELECT id, temporada, inicio, neutral, local_id, visitante_id, abridores FROM dep_partidos WHERE deporte = $1 AND id = ANY($2) AND estado = 'programado'`, [deporte, ids]); if (!partidos.length) return 0;
   const equipos = [...new Set(partidos.flatMap((p) => [p.local_id, p.visitante_id]))]; const temporada = Math.max(...partidos.map((p) => p.temporada)); const suyos = partidos.map((p) => p.id);
   const DE = `FROM dep_jugador_partido jp JOIN dep_partidos p ON p.deporte = jp.deporte AND p.id = jp.partido_id AND p.estado = 'final' AND p.temporada = $2`;
   const [{ rows: jugadores }, { rows: hist }, { rows: delEquipo }, { rows: cuotas }, totales, deCasa] = await Promise.all([
-    q('SELECT id, equipo_id FROM dep_jugadores WHERE deporte = $1 AND equipo_id = ANY($2) ORDER BY id', [deporte, equipos]),
+    q('SELECT id, nombre, equipo_id FROM dep_jugadores WHERE deporte = $1 AND equipo_id = ANY($2) ORDER BY id', [deporte, equipos]),
     q(`SELECT jp.jugador_id, jp.partido_id, jp.equipo_id, CASE WHEN jp.equipo_id = p.local_id THEN p.visitante_id ELSE p.local_id END AS rival_id, jp.stats ${DE} JOIN dep_jugadores j ON j.deporte = jp.deporte AND j.id = jp.jugador_id AND j.equipo_id = ANY($3) WHERE jp.deporte = $1 ORDER BY p.inicio, p.id`, [deporte, temporada, equipos]),
     q(`SELECT jp.equipo_id, jp.partido_id, jp.jugador_id ${DE} WHERE jp.deporte = $1 AND jp.equipo_id = ANY($3) ORDER BY p.inicio, p.id`, [deporte, temporada, equipos]),
     q('SELECT id, partido_id, mercado, jugador_id, linea, cuota FROM dep_cuotas WHERE deporte = $1 AND partido_id = ANY($2) ORDER BY id DESC', [deporte, suyos]), totalesDe(deporte, temporada), lineasCasa(deporte, suyos)]);
@@ -210,10 +218,10 @@ async function generarFijas(deporte, ids, bajas) {
   const cambioDe = (suyos) => (lanzador ? { ...cambios(jugador, conEquipos(suyos.filter((h) => h.stats.turnos !== undefined))), ...cambios(lanzador, conEquipos(suyos.filter((h) => h.stats.abre !== undefined))) } : cambios(jugador, conEquipos(suyos)));
   const historial = Map.groupBy(hist, (h) => h.jugador_id); const ultimo = ultimosPartidos(delEquipo, RECIENTES[deporte]); const abre = (p, j) => !DEPORTES_ESPN[deporte].abridores || (p.abridores ?? []).some((a) => a?.id === j.id); const casa = new Map(cuotas.map((c) => [`${c.partido_id}|${c.jugador_id}|${c.mercado}|${c.linea}`, c]));
   const juega = (j) => !bajas?.fuera.has(j.id) && (RECIENTES[deporte] ? ultimo.get(j.equipo_id)?.jugaron.has(j.id) || partidos.some((p) => p.abridores?.some((a) => a?.id === j.id)) : bajas || CON_BAJAS.has(deporte) || ultimo.get(j.equipo_id)?.jugaron.has(j.id));
-  const lineas = new Map(jugadores.filter(juega).map((j) => { const h = historial.get(j.id) ?? []; return [j, lineasEspn(deporte, h.map((x) => x.stats), cambioDe(h))]; }));
-  const filas = partidos.flatMap((p) => [...lineas].filter(([j]) => j.equipo_id === p.local_id || j.equipo_id === p.visitante_id).flatMap(([j, l]) => l.filter((x) => DEPORTES_ESPN[deporte].mercados[x.mercado].uso !== 'abre' || abre(p, j)).map(({ linea, ...x }) => {
+  const esperado = await esperadoEspn(deporte, bajas); const suyo = new Map(jugadores.filter(juega).map((j) => { const h = historial.get(j.id) ?? []; return [j, { stats: h.map((x) => x.stats), cambio: cambioDe(h) }]; }));
+  const filas = partidos.flatMap((p) => { const hoy = esperado?.({ ...p, equipos: [p.local_id, p.visitante_id] }); return [...suyo].filter(([j]) => j.equipo_id === p.local_id || j.equipo_id === p.visitante_id).flatMap(([j, x]) => lineasEspn(deporte, x.stats, x.cambio, hoy?.({ id: j.id, nombre: j.nombre, equipo: j.equipo_id })).filter((x) => DEPORTES_ESPN[deporte].mercados[x.mercado].uso !== 'abre' || abre(p, j)).map(({ linea, ...x }) => {
     const c = casa.get(`${p.id}|${j.id}|${x.mercado}|${x.escalon}`); return { partido_id: p.id, jugador_id: j.id, ...x, cuota_id: c?.id ?? null, cuota: c?.cuota ?? null, ...conOU(x, deCasa.get(`${p.id}|${j.id}|${x.mercado}`)) };
-  })));
+  })); });
   const c = await pool.connect();
   try {
     await c.query('BEGIN');

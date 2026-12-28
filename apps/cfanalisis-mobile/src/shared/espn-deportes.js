@@ -165,12 +165,12 @@ export function filasCuotasBet365(deporte, bets, plantilla) {
 }
 
 // Todas las líneas de un jugador, el ,5 justo debajo de lo que se espera de él hoy (lineaDeHoy): [{ mercado, linea, escalon, de, cumplidos, racha_max, racha_fallo, racha, promedio, ahora }] (lineaDeValores). escalon: lo que tiene que hacer para cumplirla.
-// historial: stats de cada partido suyo, del más antiguo al más reciente. cambio: cuánto ha cambiado cada mercado respecto a su promedio (cambios, tendencia.mjs). Los de sí o no, si lo ha hecho en la mitad de sus partidos o más.
-export function lineasEspn(deporte, historial, cambio) {
+// historial: stats de cada partido suyo, del más antiguo al más reciente. hoy: { mercado: lo que se espera de él en el partido de hoy } (hoyJugadores, jugadores-datos.mjs), o null; en lo que no sepa, cambio: cuánto ha cambiado cada mercado respecto a su promedio (cambios, tendencia.mjs). Los de sí o no, si hoy lo hace la mitad de las veces o más.
+export function lineasEspn(deporte, historial, cambio, hoy = null) {
   const c = DEPORTES_ESPN[deporte];
   return Object.entries(c.mercados).flatMap(([mercado, m]) => {
     const suyos = historial.filter((s) => s[m.uso] !== undefined && m.valor(s) !== undefined); if (!suyos.length || suyos.reduce((a, s) => a + s[m.uso], 0) / suyos.length < (c.papel?.[m.uso] ?? 0)) return [];
-    const x = suyos.map((s) => (m.fijo ? +(m.valor(s) >= m.fijo) : m.valor(s))); const l = m.fijo ? lineaDeValores(x, siONo, null) : lineaDeHoy(x, media(x) * cambio[mercado], { desde: c.desde });
+    const x = suyos.map((s) => (m.fijo ? +(m.valor(s) >= m.fijo) : m.valor(s))); const suyo = hoy?.[mercado]; const l = m.fijo ? lineaDeValores(x, suyo === undefined ? siONo : () => siONo(suyo), null) : lineaDeHoy(x, suyo ?? media(x) * cambio[mercado], { desde: c.desde });
     return l ? [{ mercado, ...l, linea: m.fijo ?? l.linea, escalon: m.fijo ?? Math.ceil(l.linea) }] : [];
   });
 }

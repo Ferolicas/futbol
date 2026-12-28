@@ -23,7 +23,7 @@ test('bajas: quien se va a otro equipo deja de contar en el suyo; la lista se cr
 });
 test('hockey: las jugadas se reparten entre el que tira y el que concede, sin los penaltis finales', () => {
   const m = new Map(); const x = (e, eq, o = {}) => h.sumarJugada(m, { game_id: 1, event_type: e, event_team_abbr: eq, home_abbr: 'BOS', period: 1, period_type: 'REGULAR', strength_state: '5v5', empty_net: false, xg: 0.1, event_goalie_id: 30, ...o });
-  x('GOAL', 'BOS', { xg: 0.2 }); x('SHOT', 'BOS'); x('BLOCKED_SHOT', 'BOS', { xg: null }); x('MISSED_SHOT', 'NYR'); x('GOAL', 'NYR', { period: 3, empty_net: true, xg: 0.9, event_goalie_id: null }); x('SHOT', 'NYR', { strength_state: '4v5', event_goalie_id: 31 }); x('GOAL', 'BOS', { period: 5, period_type: 'SHOOTOUT' });
+  x('GOAL', 'BOS', { xg: 0.2 }); x('SHOT', 'BOS'); x('BLOCKED_SHOT', 'NYR', { xg: null }); /* tira Boston y lo bloquea Nueva York */ x('MISSED_SHOT', 'NYR'); x('GOAL', 'NYR', { period: 3, empty_net: true, xg: 0.9, event_goalie_id: null }); x('SHOT', 'NYR', { strength_state: '4v5', event_goalie_id: 31 }); x('GOAL', 'BOS', { period: 5, period_type: 'SHOOTOUT' });
   const g = m.get(1); const [a, b] = [h.indicadoresNhl(...g.lados), h.indicadoresNhl(g.lados[1], g.lados[0])]; assert.deepEqual([a.goles, a.goles1, a.tiros, a.intentos, a.xg, a.peligro, a.acierto], [1, 1, 2, 3, 0.3, 1, 0.5]); assert.deepEqual([b.goles, b.goles3, b.golesVacia, b.tiros, b.xg, b.xgSup, b.dominio], [1, 1, 1, 2, 0.2, 0.1, 0.4]);
   assert.deepEqual(red(g.porteros), { 30: { tiros: 2, esperados: 0.3, goles: 1 }, 31: { tiros: 1, esperados: 0.1, goles: 0 } });
 });

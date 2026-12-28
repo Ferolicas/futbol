@@ -12,11 +12,11 @@ export async function descargar(ruta) {
   throw error;
 }
 export async function publicado(ruta) { const r = await fetch(enlace(ruta), { method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(30000) }); const t = Date.parse(r.headers.get('last-modified') ?? ''); if (!r.ok || !Number.isFinite(t)) throw new Error(`HTTP ${r.status} ${ruta}`); return t; }
-// Un fichero por columnas: { n, columna: [valores] }. Los enteros largos llegan como BigInt y se pasan a número. La columna que falte es un error: la fuente ha cambiado y no se inventa nada. Las opcionales, si faltan, van a null.
-export async function columnas(file, pedidas, opcionales = []) {
+// Un fichero por columnas: { n, columna: [valores] }. Los enteros largos llegan como BigInt y se pasan a número; los de las columnas `exactas` no caben en un número y se dejan en texto. La columna que falte es un error: la fuente ha cambiado y no se inventa nada. Las opcionales, si faltan, van a null.
+export async function columnas(file, pedidas, opcionales = [], exactas = []) {
   const metadata = await parquetMetadataAsync(file); const hay = new Set(metadata.schema.slice(1).map((x) => x.name)); const cols = [...(pedidas ?? hay), ...opcionales.filter((c) => hay.has(c))]; const faltan = cols.filter((c) => !hay.has(c)); if (faltan.length) throw new Error(`faltan columnas: ${faltan.join(', ')}`);
   const n = Number(metadata.num_rows); const t = Object.fromEntries([...cols, ...opcionales].map((c) => [c, new Array(n).fill(null)]));
-  await parquetRead({ file, metadata, compressors, columns: cols, onChunk: ({ columnName, columnData, rowStart }) => { const a = t[columnName]; for (let i = 0; i < columnData.length; i++) { const v = columnData[i]; a[rowStart + i] = typeof v === 'bigint' ? Number(v) : v ?? null; } } });
+  await parquetRead({ file, metadata, compressors, columns: cols, onChunk: ({ columnName, columnData, rowStart }) => { const a = t[columnName]; const texto = exactas.includes(columnName); for (let i = 0; i < columnData.length; i++) { const v = columnData[i]; a[rowStart + i] = typeof v === 'bigint' ? (texto ? String(v) : Number(v)) : v ?? null; } } });
   return { n, ...t };
 }
 
