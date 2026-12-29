@@ -51,7 +51,7 @@ export function Sumar({ pick, partido }: { pick: Pick; partido?: Partido }) {
   return <Pressable onPress={() => alternar(pick, partido)} hitSlop={6} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${on ? 'Quitar de' : 'Añadir a'} la combinada: ${pick.titulo}`} style={[e.sumar, on && { backgroundColor: colors.accent }]}>{on ? <Check size={16} strokeWidth={3.5} color="#111" /> : <Plus size={16} strokeWidth={3} color={colors.accent} />}</Pressable>;
 }
 export function Estrella({ deporte, partido }: { deporte: string; partido: Partido }) {
-  const { favorito, abrir } = usePro(); const on = !!favorito(deporte, partido.id);
+  const { favorito, abrir } = usePro(); const on = partido.estado !== 'final' && !!favorito(deporte, partido.id);
   return <Pressable onPress={() => abrir({ tipo: 'favorito', deporte, partido })} hitSlop={10} accessibilityRole="button" accessibilityLabel={on ? 'Editar avisos del favorito' : 'Añadir a favoritos'}><Star size={20} color={on ? colors.accent : colors.muted} fill={on ? colors.accent : 'none'} /></Pressable>;
 }
 

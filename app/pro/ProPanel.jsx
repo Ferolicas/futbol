@@ -961,6 +961,9 @@ export default function ProPanel() {
   }, [deporte]);
 
   const hayVivo = datos?.partidos.some((p) => p.estado === 'en_juego');
+  // Un favorito que termina sale de la lista (el motor lo quita).
+  const { favorito, cargarFavoritos } = usePro(); const favoritoAcabado = !!datos?.partidos.some((p) => p.estado === 'final' && favorito(deporte, p.id));
+  useEffect(() => { if (favoritoAcabado) cargarFavoritos(); }, [favoritoAcabado, cargarFavoritos]);
   useEffect(() => { cargar(); }, [cargar]);
   // El servidor avisa de cada cambio (api/pro/directo). El día entero se carga cada minuto; si esa conexión no está abierta y hay partidos en juego, cada 10 segundos.
   const [conectado, setConectado] = useState(false); const enDia = useRef(new Set()); useEffect(() => { enDia.current = new Set(datos?.partidos.map((p) => p.id)); }, [datos]);

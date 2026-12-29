@@ -3,6 +3,7 @@ import pg from 'pg';
 import webpush from 'web-push';
 import { q } from './db.mjs';
 import { DEPORTES_ESPN } from './espn-deportes.mjs';
+import { favoritosTerminados, quitarFavoritos } from './favoritos.mjs';
 import { METRICAS, eventosEntre, losSuyos } from './avisos-eventos.mjs';
 
 const { USUARIOS_DATABASE_URL, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env;
@@ -58,8 +59,10 @@ async function enviar(usuario, subs, aviso) {
   return n;
 }
 
+// Devuelve cuántos avisos ha enviado y cuántos favoritos ha quitado por haber terminado su partido.
 export async function avisar() {
-  if (!activo) return 0;
+  if (!activo) return { enviados: 0, quitados: 0 };
+  const terminados = await favoritosTerminados(usuarios, q); // se miran antes de leer los partidos: así el aviso del final sale siempre antes de quitarlos
   const { rows: favs } = await usuarios.query(`SELECT f.user_id, f.deporte, f.partido_id, f.avisos, s.subscription FROM pro_favoritos f JOIN push_subscriptions s ON s.user_id = f.user_id WHERE cardinality(f.avisos) > 0 AND f.${RECIENTES}`);
   let n = 0;
   for (const deporte of new Set(favs.map((f) => f.deporte))) {
@@ -76,5 +79,5 @@ export async function avisar() {
       }
     }
   }
-  return n;
+  return { enviados: n, quitados: await quitarFavoritos(usuarios, terminados) };
 }

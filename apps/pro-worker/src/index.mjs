@@ -268,7 +268,7 @@ async function main() {
   ciclo('analisis-futbol', 60000, () => analisis('futbol', analisisFutbol));
   ciclo('bajas-futbol', 3600000, bajasFutbol);
   ciclo('liquidacion-futbol', 60000, liquidacionFutbol);
-  ciclo('avisos', 20000, async () => { const n = await avisar(); if (n) log(`avisos enviados: ${n}`); });
+  ciclo('avisos', 20000, async () => { const { enviados, quitados } = await avisar(); if (enviados) log(`avisos enviados: ${enviados}`); if (quitados) log(`favoritos: ${quitados} quitados, su partido ha terminado`); });
 }
 
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, async () => { await Promise.all([pool.end(), cerrarAvisos()]).catch(() => {}); process.exit(0); });

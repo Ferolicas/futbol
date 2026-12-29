@@ -163,6 +163,6 @@ export default function Ventanas() {
 }
 
 export function Estrella({ deporte, partido }) {
-  const { favorito, abrirFavorito } = usePro(); const on = !!favorito(deporte, partido.id);
+  const { favorito, abrirFavorito } = usePro(); const on = partido.estado !== 'final' && !!favorito(deporte, partido.id);
   return <button type="button" className={`pro-estrella${on ? ' on' : ''}`} onClick={() => abrirFavorito(deporte, partido)} aria-label={on ? 'Editar avisos del favorito' : 'Añadir a favoritos'}><Star size={19} fill={on ? 'currentColor' : 'none'} /></button>;
 }
