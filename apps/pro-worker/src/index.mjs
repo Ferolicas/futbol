@@ -30,6 +30,7 @@ import { DEPORTES_PLANTILLA, actualizarPlantillas } from './plantillas.mjs';
 import { DEPORTES_TABLA, handicapsEspn, recuperarHandicaps, tablaEspn, tablasFutbol } from './casa.mjs';
 import { DEPORTES_ROL, guardarRoles } from './roles.mjs';
 import { avisar, cerrarAvisos, favoritosDe } from './avisos.mjs';
+import { iniciarRapido, limpiarRapido, partidosRapidos, rapido365, rapidoPaf } from './futbol-rapido.mjs';
 
 const guardarError = (mensaje) => q('INSERT INTO motor_errores (mensaje) VALUES ($1)', [String(mensaje).slice(0, 2000)]).catch(() => {}); // para el panel /ferney
 const log = (...a) => { console.log(new Date().toISOString(), ...a); if (String(a[0]).startsWith('ERROR')) guardarError(a.join(' ').slice(6)); };
@@ -232,7 +233,7 @@ async function main() {
   await q('DELETE FROM motor_ciclos');
   await calendario();
   log('pro-worker listo');
-  ciclo('limpieza', 3600000, () => q("DELETE FROM motor_errores WHERE creado < now() - interval '7 days'"));
+  ciclo('limpieza', 3600000, async () => { await q("DELETE FROM motor_errores WHERE creado < now() - interval '7 days'"); await limpiarRapido(); });
   const repasar = iniciarDirecto({ log }); const directo = (d) => async () => { const errores = await repasar(d); if (errores.length) throw new Error(errores.slice(0, 3).join(' | ')); }; // directo.mjs
   ciclo('vivo', 5000, directo('nba'));
   ciclo('backlog', 300000, backlog);
@@ -262,13 +263,15 @@ async function main() {
   ciclo('estadisticas-futbol', 20000, async () => { await backlogEstadisticas(6); const n = await rellenarCreacion(4); if (n) log(`fútbol: pases clave y regates de ${n} partidos`); });
   ciclo('calendario-futbol-espn', 900000, calendarioEspnFutbol);
   ciclo('vivo-futbol-espn', 5000, directo('futbol'));
+  iniciarRapido(log); await partidosRapidos().catch((e) => log(`ERROR fútbol rápido: ${e.message}`));
+  ciclo('rapido-partidos', 10000, partidosRapidos); ciclo('rapido-paf', 2000, rapidoPaf); ciclo('rapido-365', 500, rapido365);
   ciclo('estadisticas-futbol-espn', 20000, async () => { const { partidos, errores } = await detalleFutbol(); if (partidos) log(`fútbol ESPN: cifras definitivas de ${partidos} partidos`); if (errores.length) throw new Error(errores.slice(0, 3).join(' | ')); });
   ciclo('entradas-ganadas-futbol', 60000, async () => { const n = await ganadasFutbol(); if (n) log(`fútbol ESPN: entradas ganadas de ${n} partidos`); });
   ciclo('alineaciones-futbol', 120000, async () => { const ids = await alineacionesFutbol(); await rehacerFutbol(ids); if (ids.length) log(`fútbol: alineaciones oficiales de ${ids.length} partidos, recalculados`); });
   ciclo('analisis-futbol', 60000, () => analisis('futbol', analisisFutbol));
   ciclo('bajas-futbol', 3600000, bajasFutbol);
   ciclo('liquidacion-futbol', 60000, liquidacionFutbol);
-  ciclo('avisos', 20000, async () => { const { enviados, quitados } = await avisar(); if (enviados) log(`avisos enviados: ${enviados}`); if (quitados) log(`favoritos: ${quitados} quitados, su partido ha terminado`); });
+  ciclo('avisos', 3000, async () => { const { enviados, quitados } = await avisar(); if (enviados) log(`avisos enviados: ${enviados}`); if (quitados) log(`favoritos: ${quitados} quitados, su partido ha terminado`); });
 }
 
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, async () => { await Promise.all([pool.end(), cerrarAvisos()]).catch(() => {}); process.exit(0); });

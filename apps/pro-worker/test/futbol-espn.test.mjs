@@ -35,7 +35,7 @@ const resumen = () => {
 test('ESPN: en directo se leen las cifras de los equipos, los minutos de cada jugador y los eventos', () => {
   const d = E.leerResumen(9, resumen()); const [l, v] = d.lados; const min = (i) => l.jug.find((j) => j.id === i)?.st.minutes; assert.deepEqual([min(101), min(106), min(112), min(113)], [70, 60, 10, undefined]); assert.deepEqual(l.banquillo, [113]);
   assert.deepEqual((({ tiros, tiros_puerta, corners, amarillas, paradas, posesion, xg, ocasiones }) => [tiros, tiros_puerta, corners, amarillas, paradas, posesion, xg, ocasiones])(E.filaEquipo(l)), [9, 4, 5, 1, 2, 61, null, null]); assert.equal(E.filaEquipo(v).amarillas, 0);
-  assert.deepEqual(E.eventosDe(d).map((e) => [e.tipo, e.detalle, e.minuto, e.equipo, e.jugador, e.asistente]), [['Goal', 'Normal Goal', 55, 1, 109, 107], ['Goal', 'Missed Penalty', 61, 2, 209, null], ['Card', 'Yellow Card', 64, 1, 104, null]]);
+  assert.deepEqual(E.eventosDe(d).map((e) => [e.tipo, e.detalle, e.minuto, e.equipo, e.jugador, e.asistente]), [['Goal', 'Normal Goal', 55, 1, 109, 107], ['Goal', 'Missed Penalty', 61, 2, 209, null], ['Card', 'Yellow Card', 64, 1, 104, null], ['subst', null, 60, 1, 106, 112]]);
   const j = l.jug.find((x) => x.id === 109); assert.deepEqual((({ tiros, tiros_puerta, goles, entradas, posicion, titular, toques, xg }) => [tiros, tiros_puerta, goles, entradas, posicion, titular, toques, xg])(E.filaJugador(j, { entradas: false })), [3, 2, 1, null, 'M', true, null, null]);
 });
 test('ESPN: donde no publica las cifras de un partido, los tiros no son 0: no se saben', () => {

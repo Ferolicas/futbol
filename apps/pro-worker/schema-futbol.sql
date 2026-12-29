@@ -249,3 +249,5 @@ CREATE TABLE IF NOT EXISTS fut_alineaciones (partido_id integer NOT NULL REFEREN
 ALTER TABLE fut_partidos ADD COLUMN IF NOT EXISTS reloj_cero timestamptz;
 -- Entradas ganadas de cada equipo, aparte de las totales.
 ALTER TABLE fut_estadisticas_equipo ADD COLUMN IF NOT EXISTS entradas_ganadas integer;
+-- El directo rápido (futbol-rapido.mjs): lo último que han dicho PAF y 365Scores de cada partido en juego. Va por encima de lo de ESPN solo mientras se juega.
+CREATE TABLE IF NOT EXISTS fut_rapido (partido_id integer PRIMARY KEY REFERENCES fut_partidos(id) ON DELETE CASCADE, datos jsonb NOT NULL, actualizado timestamptz NOT NULL DEFAULT now());

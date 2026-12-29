@@ -2,9 +2,11 @@
 import { avanceFutbol, barraFutbol, crearRegistro } from '../../../apps/pro-worker/src/futbol-motor.mjs';
 import { MERCADOS_RETIRADOS, TIPOS_VIGENTES, avanceJugador } from '../../../apps/pro-worker/src/futbol-mercados.mjs';
 import { DEPORTES_ESPN } from '../../../apps/pro-worker/src/espn-deportes.mjs';
+import { ponerRapido } from '../../../apps/pro-worker/src/futbol-rapido-calculo.mjs';
 import { COLUMNAS_CUARTOS, MERCADOS as MERCADOS_NBA, cuartosSQL } from '../../../apps/pro-worker/src/nba-calculo.mjs';
 import { proPool } from './db.js';
 import { porCambio } from './directo.js';
+import { rapidosDe } from './rapido.js';
 
 export const CUOTA_MINIMA_UI = 1.2;
 const CUOTA_MINIMA_EQUIPO = 1.1; // picks de equipo del cálculo anterior, ya resueltos
@@ -274,8 +276,8 @@ const JUGADORES_FUTBOL = `SELECT jp.partido_id, jp.equipo_id, jp.jugador_id, j.n
 // Todos los picks de un partido de fútbol: se piden al abrirlo. null si no existe.
 export async function detalleFutbol(partidoId) {
   const db = proPool(); const { rows: partidos } = await db.query(`${PARTIDOS_FUTBOL} WHERE p.id = $1`, [partidoId]); if (!partidos.length) return null;
-  const [estadisticas, jugadores] = await Promise.all([db.query(ESTADISTICAS_FUTBOL, [[partidoId]]), db.query(JUGADORES_FUTBOL, [[partidoId]])]);
-  return { deporte: 'futbol', partidos, ...await picksFutbol(db, partidos, estadisticas.rows, jugadores.rows) };
+  const [estadisticas, jugadores, rapidos] = await Promise.all([db.query(ESTADISTICAS_FUTBOL, [[partidoId]]), db.query(JUGADORES_FUTBOL, [[partidoId]]), rapidosDe(db, partidos)]);
+  const r = ponerRapido(partidos, estadisticas.rows, rapidos); return { deporte: 'futbol', partidos: r.partidos, ...await picksFutbol(db, r.partidos, r.estadisticas, jugadores.rows) };
 }
 async function datosFutbol(db, fechaPedida, solo = null) {
   const fecha = fechaPedida || fechaMadrid(new Date());
@@ -284,8 +286,8 @@ async function datosFutbol(db, fechaPedida, solo = null) {
      WHERE ${DEL_DIA(solo, 'Europe/Madrid')}
      ORDER BY array_position(ARRAY['liga','copa','club_int','seleccion','femenino','seleccion_f'], c.grupo), c.pais NULLS LAST, c.id, p.inicio, p.id`, [solo ?? fecha]);
   const ids = partidos.map((p) => p.id);
-  const [estadisticas, jugadores, resumen, conteo, conTabla] = await Promise.all([
-    db.query(ESTADISTICAS_FUTBOL, [ids]), db.query(JUGADORES_FUTBOL, [ids]),
+  const [rapidos, estadisticas, jugadores, resumen, conteo, conTabla] = await Promise.all([
+    rapidosDe(db, partidos), db.query(ESTADISTICAS_FUTBOL, [ids]), db.query(JUGADORES_FUTBOL, [ids]),
     solo ? NADA : cada('futbol-resumen', 60000, () => db.query(
       `SELECT mercado_id AS mercado, count(*) FILTER (WHERE estado = 'acierto')::int AS aciertos, count(*) FILTER (WHERE estado = 'fallo')::int AS fallos,
               count(*) FILTER (WHERE estado = 'anulada')::int AS anuladas, count(*) FILTER (WHERE estado = 'activa')::int AS pendientes
@@ -295,7 +297,7 @@ async function datosFutbol(db, fechaPedida, solo = null) {
     conCasa(db, 'futbol', partidos),
   ]);
   return {
-    deporte: 'futbol', fecha, partidos: conTabla, estadisticas: estadisticas.rows, jugadores: jugadores.rows,
+    deporte: 'futbol', fecha, ...ponerRapido(conTabla, estadisticas.rows, rapidos), jugadores: jugadores.rows,
     recomendaciones: [], recomendacionesJugador: [], conteo: conteo.rows, encuentro: [], cuartos: [], resumen: resumen.rows, noCumplieron: [], generado: new Date().toISOString(),
   };
 }

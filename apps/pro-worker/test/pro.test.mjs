@@ -362,10 +362,8 @@ test('fútbol americano: mercados de la casa por id y nombres', () => {
 
 test('avisos: eventos entre dos lecturas y solo los que eligió cada uno', async () => {
   const { eventosEntre, losSuyos } = await import('../src/avisos-eventos.mjs');
-  const b = (o) => ({ estado: 'en_juego', periodo: 1, marcador: [0, 0], equipos: ['A', 'B'], jugadores: {}, eventos: [], totales: {}, ...o }); const ev = (tipo, detalle) => JSON.stringify({ m: '10', tipo, detalle, jugador: 'X', equipo: 'A' });
-  assert.deepEqual(eventosEntre('futbol', null, b({})), []);
-  const f = eventosEntre('futbol', b({ totales: { corners: [1, 0] } }), b({ marcador: [1, 0], eventos: [ev('Goal', 'Penalty'), ev('Card', 'Yellow Card')], totales: { corners: [2, 0] } }));
-  assert.deepEqual(f.map((e) => e.tipo), ['goles|penaltis', 'tarjetas', 'corners']); assert.equal(losSuyos(f, ['penaltis']).length, 1); assert.equal(losSuyos(f, []).length, 0);
+  const b = (o) => ({ estado: 'en_juego', periodo: 1, marcador: [0, 0], equipos: ['A', 'B'], jugadores: {}, ...o });
+  assert.deepEqual(eventosEntre('futbol', null, b({})), []); const f = [{ tipo: 'goles|penaltis' }, { tipo: 'tarjetas' }]; assert.equal(losSuyos(f, ['penaltis']).length, 1); assert.equal(losSuyos(f, []).length, 0); // el fútbol, en futbol-rapido.test.mjs
   const j = (n) => ({ 7: { n: 'J', s: { pts: n } } }); const n = eventosEntre('nba', b({ jugadores: j(10) }), b({ periodo: 2, marcador: [30, 28], jugadores: j(13) }));
   assert.deepEqual(n.map((e) => e.tipo), ['puntos', 'marcador']); assert.match(n[0].texto, /\+3 puntos \(13 pts\)/); assert.match(n[1].texto, /Fin del 1º cuarto: A 30-28 B/);
   assert.deepEqual(eventosEntre('nba', b({}), b({ marcador: [2, 0] })), []); assert.match(eventosEntre('nhl', b({}), b({ estado: 'final', marcador: [2, 1] }))[0].texto, /Final: A 2-1 B/);

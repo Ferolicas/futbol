@@ -26,8 +26,8 @@ self.addEventListener('push', event => {
       // cuadrado completo aquí lo convertiría en un bloque blanco.
       badge: data.badge || '/cf-notification-badge.png',
       tag,
-      renotify: true,
-      vibrate: [200, 100, 200],
+      // Si completa un aviso que ya se mostró (quién ha marcado), lo cambia sin volver a sonar.
+      ...(data.completa ? { silent: true } : { renotify: true, vibrate: [200, 100, 200] }),
       timestamp: data.timestamp ? Date.parse(data.timestamp) : Date.now(),
       lang: 'es',
       dir: 'ltr',

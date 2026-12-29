@@ -72,7 +72,7 @@ export function leerResumen(id, sm) {
     return { id: Number(t.id), equipo: t.team.displayName, casa: t.homeAway, goles: t.score, pen: t.shootoutScore ?? null, partes: (t.linescores ?? []).map((x) => x.displayValue), claves: (caja?.statistics ?? []).length, conXg: false, st, banquillo: lista.filter((p) => !jugo(p)).map((p) => Number(p.athlete.id)), nombres: Object.fromEntries(lista.map((p) => [p.athlete.id, p.athlete.displayName])),
       jug: lista.filter(jugo).map((p) => { const j = Number(p.athlete.id); const de = p.starter ? 0 : entra.get(j) ?? ahora; const minutes = Math.max(estado === 'programado' ? 0 : 1, (sale.get(j) ?? ahora) - de); return { id: j, n: [p.athlete.displayName, p.position?.abbreviation ?? null, p.jersey ?? null], tit: !!p.starter, xg: false, st: { ...Object.fromEntries((p.stats ?? []).filter((x) => x.value).map((x) => [x.name, x.value])), minutes } }; }) };
   });
-  return { id: Number(id), liga: sm.header.league.slug, inicio: c.date, estado: c.status.type.name, status: c.status, neutral: !!c.neutralSite, lados, saques: eventos.filter((k) => k.wallclock && SAQUE.test(k.type.text)), ev: eventos.filter((k) => !NO_CUENTAN.test(k.type.text) && !/substitution/i.test(k.type.type)).map((k) => ({ t: k.type.text, r: k.clock?.displayValue, p: k.period?.number, e: Number(k.team?.id) || null, g: k.scoringPlay, q: (k.participants ?? []).map((x) => Number(x.athlete.id)) })) };
+  return { id: Number(id), liga: sm.header.league.slug, inicio: c.date, estado: c.status.type.name, status: c.status, neutral: !!c.neutralSite, lados, saques: eventos.filter((k) => k.wallclock && SAQUE.test(k.type.text)), ev: eventos.filter((k) => !NO_CUENTAN.test(k.type.text)).map((k) => ({ t: k.type.text, r: k.clock?.displayValue, p: k.period?.number, e: Number(k.team?.id) || null, g: k.scoringPlay, q: (k.participants ?? []).map((x) => Number(x.athlete.id)) })) };
 }
 // Si ESPN da las cifras de los equipos (tiros, córners, posesión…) en ese partido.
 const conCaja = (d) => d.lados.every((l) => l.claves > 0) && d.lados.some((l) => l.st.possessionPct > 0);
@@ -86,12 +86,13 @@ async function completar(d, conTodo) {
   } return d;
 }
 
-// Los eventos con los nombres de siempre: goles (y si fue de penalti o en propia puerta), penaltis fallados y tarjetas. La tanda de penaltis no cuenta.
+// Los eventos con los nombres de siempre: goles (y si fue de penalti o en propia puerta), penaltis fallados, tarjetas y cambios (jugador es el que sale y asistente el que entra). La tanda de penaltis no cuenta.
 const FALLADO = /^Penalty - (Saved|Missed|Hit Woodwork)/;
 export function eventosDe(d) {
   return d.ev.filter((e) => e.p !== 5).flatMap((e) => {
     const [, m, extra] = String(e.r ?? '').match(/^(\d+)'?(?:\+(\d+))?/) ?? []; if (m === undefined) return []; const x = { minuto: Number(m), extra: extra ? Number(extra) : null, equipo: e.e, jugador: e.q?.[0] ?? null, asistente: null };
     if (e.g) return [{ ...x, asistente: /^Own/.test(e.t) ? null : e.q?.[1] ?? null, tipo: 'Goal', detalle: /^Own Goal/.test(e.t) ? 'Own Goal' : /^Penalty/.test(e.t) ? 'Penalty' : 'Normal Goal' }];
+    if (/^Substitution/i.test(e.t)) return [{ ...x, jugador: e.q?.[1] ?? null, asistente: e.q?.[0] ?? null, tipo: 'subst', detalle: null }];
     return FALLADO.test(e.t) ? [{ ...x, tipo: 'Goal', detalle: 'Missed Penalty' }] : /^(Yellow|Red) Card/.test(e.t) ? [{ ...x, tipo: 'Card', detalle: /^Red/.test(e.t) ? 'Red Card' : 'Yellow Card' }] : [];
   });
 }
