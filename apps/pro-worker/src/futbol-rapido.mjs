@@ -2,7 +2,7 @@
 import { favoritosDe } from './avisos.mjs';
 import { q } from './db.mjs';
 import { CANAL_WEB } from './directo.mjs';
-import { actualizar, enlazarDirecto, girar, leer365, leerPaf, penaltis365, sucesos365 } from './futbol-rapido-calculo.mjs';
+import { actualizar, enlazarDirecto, girar, jugadores365, leer365, leerPaf, penaltis365, sucesos365 } from './futbol-rapido-calculo.mjs';
 import { madrid } from './turnos.mjs';
 
 const PAF = 'https://eu-offering-api.kambicdn.com/offering/v2018/paf/event/live/open.json?lang=en_GB&market=ES';
@@ -24,7 +24,7 @@ async function pedir(fuente, url) {
 }
 
 // ───────── guardar ─────────
-const SE_VE = ['goles', 'corners', 'amarillas', 'rojas', 'tiros', 'tiros_puerta', 'faltas'];
+const SE_VE = ['goles', 'corners', 'amarillas', 'rojas', 'tiros', 'tiros_puerta', 'faltas', 'jugadores'];
 async function guardar(p, fuente, nueva) {
   const antes = p.datos[fuente]; const { datos, cambia } = actualizar(antes, nueva, Date.now()); p.datos[fuente] = datos; if (!cambia && Date.now() - p.guardado < LATIDO) return; p.guardado = Date.now();
   await q('INSERT INTO fut_rapido (partido_id, datos) VALUES ($1, $2) ON CONFLICT (partido_id) DO UPDATE SET datos = EXCLUDED.datos, actualizado = now()', [p.id, JSON.stringify(p.datos)]);
@@ -51,25 +51,25 @@ async function enlazar365() {
   for (const f of new Set(faltan.map((p) => dia(p.t)))) l.push(...((await pedir('s365', `${TRES}/games/allscores/?${IDIOMA}&sports=1&startDate=${f}&endDate=${f}&showOdds=false&onlyMajorGames=false`))?.games ?? []));
   for (const [id, x] of enlazarDirecto(faltan, l.filter((g) => !ya.has(g.id)).map((g) => ({ id: g.id, t: Date.parse(g.startTime), local: g.homeCompetitor?.name ?? '', visitante: g.awayCompetitor?.name ?? '', femenino: g.homeCompetitor?.gender === 2 })))) partidos.get(id).tres = x;
 }
-// Los sucesos (quién marca, quién ve la tarjeta, quién entra y sale, penaltis fallados) y el texto (penaltis pitados) solo hacen falta para los avisos. Los sucesos se piden seguido mientras falta por saber quién ha sido, y si no, de vez en cuando.
-const cuantos = (l, tipo) => (l ?? []).filter((e) => e.tipo === tipo).length; const suma = (x) => (x ? x[0] + x[1] : 0); const SEGUIDO = 2000; const SUELTO = 20000; const DEL_TEXTO = 4000;
+// El detalle: los sucesos (quién marca, quién ve la tarjeta, quién entra y sale, penaltis fallados) y las cifras de los jugadores. Se pide seguido mientras a un partido con avisos le falta por saber quién ha sido. El texto (penaltis pitados) solo hace falta para los avisos.
+const cuantos = (l, tipo) => (l ?? []).filter((e) => e.tipo === tipo).length; const suma = (x) => (x ? x[0] + x[1] : 0); const SEGUIDO = 2000; const SUELTO = 8000; const DEL_TEXTO = 4000;
 function faltaQuien(p) {
   const { paf, s365: s } = p.datos; const l = s?.sucesos; const de = [['goles', 'gol'], ['cambios', 'cambio'], ['amarillas', 'amarilla'], ['rojas', 'roja']];
   return de.some(([k, tipo]) => [paf, s].some((f) => suma(f?.[k]) > cuantos(l, tipo) && Date.now() - (f.desde?.[k] ?? 0) < 180000));
 }
-const tocaVer = (p) => Date.now() - p.visto >= (faltaQuien(p) ? SEGUIDO : SUELTO); const tocaLeer = (p) => !!p.texto && Date.now() - p.leido >= DEL_TEXTO;
-async function sucesosDe(p) {
+const urge = (p) => conAvisos.has(p.id) && faltaQuien(p); const tocaVer = (p) => Date.now() - p.visto >= (urge(p) ? SEGUIDO : SUELTO); const tocaLeer = (p) => !!p.texto && conAvisos.has(p.id) && Date.now() - p.leido >= DEL_TEXTO;
+async function detalleDe(p) {
   if (tocaVer(p)) {
     p.visto = Date.now(); const g = (await pedir('s365', `${TRES}/game/?${IDIOMA}&gameId=${p.tres.id}`))?.game;
-    if (g) { const url = String(g.playByPlay?.feedURL ?? ''); if (url.startsWith(TEXTO)) p.texto = url; const l = sucesos365(g); await guardar(p, 's365', { sucesos: p.tres.alreves ? l.map((e) => ({ ...e, lado: 1 - e.lado })) : l }); }
+    if (g) { const url = String(g.playByPlay?.feedURL ?? ''); if (url.startsWith(TEXTO)) p.texto = url; const lado = (l) => (p.tres.alreves ? l.map((e) => ({ ...e, lado: 1 - e.lado })) : l); await guardar(p, 's365', { sucesos: lado(sucesos365(g)), jugadores: lado(jugadores365(g)) }); }
   }
   if (tocaLeer(p)) { p.leido = Date.now(); const j = await pedir('s365', p.texto); if (j) await guardar(p, 's365', { penaltis: penaltis365(j) }); }
 }
 export async function rapido365() {
   if (!partidos.size) return; await enlazar365(); const suyos = [...partidos.values()].filter((p) => p.tres && p.estado === 'en_juego');
   const tocan = suyos.filter((p) => Date.now() - p.pedido >= CADA).sort((a, b) => a.pedido - b.pedido).slice(0, A_LA_VEZ);
-  const seguidos = suyos.filter((p) => conAvisos.has(p.id) && (tocaVer(p) || tocaLeer(p))).sort((a, b) => faltaQuien(b) - faltaQuien(a) || Math.min(a.visto, a.leido) - Math.min(b.visto, b.leido)).slice(0, A_LA_VEZ);
-  await Promise.all([...tocan.map(async (p) => { p.pedido = Date.now(); const d = leer365(await pedir('s365', `${TRES}/game/stats/?${IDIOMA}&games=${p.tres.id}`)); if (d) await guardar(p, 's365', girar(d, p.tres.alreves)); }), ...seguidos.map(sucesosDe)]);
+  const seguidos = suyos.filter((p) => tocaVer(p) || tocaLeer(p)).sort((a, b) => urge(b) - urge(a) || a.visto - b.visto).slice(0, A_LA_VEZ);
+  await Promise.all([...tocan.map(async (p) => { p.pedido = Date.now(); const d = leer365(await pedir('s365', `${TRES}/game/stats/?${IDIOMA}&games=${p.tres.id}`)); if (d) await guardar(p, 's365', girar(d, p.tres.alreves)); }), ...seguidos.map(detalleDe)]);
 }
 export const limpiarRapido = () => q(`DELETE FROM fut_rapido WHERE actualizado < now() - interval '2 days'`);
 export const iniciarRapido = (log) => { decir = log; };

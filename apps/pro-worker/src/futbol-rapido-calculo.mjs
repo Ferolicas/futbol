@@ -1,9 +1,9 @@
-// El directo rápido del fútbol: ESPN publica entre medio minuto y dos minutos tarde. Goles, córners y tarjetas salen de PAF; remates, remates a puerta, faltas, cambios, penaltis y quién marca, de 365Scores (futbol-rapido.mjs).
+// El directo rápido del fútbol: ESPN publica entre medio minuto y dos minutos tarde. Goles, córners y tarjetas salen de PAF; remates, remates a puerta, faltas, cambios, penaltis, quién marca y las cifras de cada jugador, de 365Scores (futbol-rapido.mjs).
 // Va por encima de lo guardado de ESPN y solo mientras se juega: los picks se resuelven siempre con lo de ESPN. Si una fuente falta, se para o no cuadra, vale ESPN. Lógica pura: la usan el motor y la web.
 import { limpio } from './futbol-enlace.mjs';
 
 const VALE = 60000; // sin contestar ese tiempo, una fuente ya no vale
-const SIN_CUADRAR = 240000; // lo que puede ir su marcador distinto del de ESPN: más es que se ha parado o que no es ese partido
+const SIN_CUADRAR = 240000; // lo que puede ir distinta de ESPN: si es el marcador, más es que se ha parado o que no es ese partido
 const ent = (v) => { const n = v === null || v === '' ? NaN : Number(v); return Number.isInteger(n) && n >= 0 ? n : null; }; const dos = (a, b) => (a === null || b === null ? null : [a, b]);
 
 // ───────── lectura ─────────
@@ -22,6 +22,12 @@ const SUCESOS = { 1: 'gol', 2: 'amarilla', 3: 'roja', 6: 'fallado', 11: 'anulado
 export function sucesos365(g) {
   const n = new Map((g?.members ?? []).map((m) => [m.id, m.name])); const lado = (id) => [g.homeCompetitor?.id, g.awayCompetitor?.id].indexOf(id);
   return [...(g?.events ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).filter((e) => SUCESOS[e.eventType?.id] && e.stageId !== TANDA && lado(e.competitorId) >= 0).map((e) => ({ tipo: SUCESOS[e.eventType.id], lado: lado(e.competitorId), min: String(e.gameTimeDisplay ?? '').replaceAll("'", '').trim(), jugador: n.get(e.playerId) ?? null, otro: n.get(e.extraPlayers?.[0]) ?? null, detalle: (e.eventType.id === 1 && GOL[e.eventType.subTypeId]) || null }));
+}
+// Las cifras de los jugadores que ya llevan algo. Las entradas no: 365Scores solo cuenta las ganadas.
+const DE_JUGADOR = { 27: 'goles', 26: 'asistencias', 3: 'tiros', 4: 'tiros_puerta', 42: 'faltas_cometidas', 23: 'paradas' };
+export function jugadores365(g) {
+  const n = new Map((g?.members ?? []).map((m) => [m.id, m.name])); const suyas = (x) => Object.fromEntries((x.stats ?? []).filter((s) => DE_JUGADOR[s.type] && parseInt(s.value, 10) > 0).map((s) => [DE_JUGADOR[s.type], parseInt(s.value, 10)]));
+  return [g?.homeCompetitor, g?.awayCompetitor].flatMap((l, lado) => (l?.lineups?.members ?? []).filter((x) => n.get(x.id)).map((x) => ({ n: n.get(x.id), lado, s: suyas(x) })).filter((x) => Object.keys(x.s).length));
 }
 // Los penaltis pitados, del texto del partido: cada uno sale dos veces, por quien lo comete y por quien lo recibe.
 export const penaltis365 = (j) => (j?.Messages ?? []).filter((m) => m.Type === 25 || m.Type === 28).map((m) => ({ min: parseInt(m.Timeline, 10) || 0, texto: String(m.Comment ?? 'Penalti').slice(0, 200) })).sort((a, b) => a.min - b.min).filter((m, i, l) => !i || m.min - l[i - 1].min > 2);
@@ -64,9 +70,10 @@ const vale = (f, goles, ahora) => (f && ahora - f.t < VALE && (!f.goles || !gole
 // p: { estado, estado_api, goles: [local, visitante] }. espn: lo guardado, { corners: [l, v], … }. rapido: { paf, s365 } de fut_rapido. Devuelve { cuentas, fuentes, s365 }.
 export function vista(p, espn, rapido, ahora = Date.now()) {
   const jugando = p.estado === 'en_juego' && p.estado_api !== 'P'; const paf = jugando ? vale(rapido?.paf, p.goles, ahora) : null; const s365 = jugando ? vale(rapido?.s365, p.goles, ahora) : null; const cuentas = {}; const fuentes = {};
-  const poner = (k, f, nombre, junta) => { const suya = f?.[k] ?? null; cuentas[k] = junta ? mayor(suya, espn[k] ?? null) : suya ?? espn[k] ?? null; fuentes[k] = suya ? nombre : 'espn'; };
+  // Lo rápido vale mientras es nuevo: si pasa ese tiempo y ESPN no lo confirma, es que lo cuentan distinto, y manda ESPN.
+  const poner = (k, f, nombre) => { const suya = f?.[k] && (!espn[k] || ahora - (f.desde?.[k] ?? 0) < SIN_CUADRAR) ? f[k] : null; cuentas[k] = mayor(suya, espn[k] ?? null); fuentes[k] = suya ? nombre : 'espn'; };
   if (paf?.goles) { cuentas.goles = paf.goles; fuentes.goles = 'paf'; } else if (s365?.goles) { cuentas.goles = s365.goles; fuentes.goles = 's365'; } else { cuentas.goles = p.goles; fuentes.goles = 'espn'; }
-  for (const k of ['corners', 'amarillas', 'rojas']) poner(k, paf, 'paf', true); for (const k of ['tiros', 'tiros_puerta', 'faltas', 'cambios']) poner(k, s365, 's365', true); return { cuentas, fuentes, s365 };
+  for (const k of ['corners', 'amarillas', 'rojas']) poner(k, paf, 'paf'); for (const k of ['tiros', 'tiros_puerta', 'faltas', 'cambios']) poner(k, s365, 's365'); return { cuentas, fuentes, s365 };
 }
 const DE_LA_CAJA = ['corners', 'amarillas', 'rojas', 'tiros', 'tiros_puerta', 'faltas'];
 // Pone lo rápido en los partidos y en las estadísticas de los equipos que va a enseñar la web. rapidos: filas de fut_rapido. campos: cómo se llaman los goles en esos partidos.
@@ -78,6 +85,21 @@ export function ponerRapido(partidos, estadisticas, rapidos, ahora = Date.now(),
     if (conCaja) for (const k of DE_LA_CAJA) if (cuentas[k]) suyas.forEach((e, i) => { e[k] = cuentas[k][i]; }); return { ...p, [gl]: cuentas.goles[0], [gv]: cuentas.goles[1] };
   });
   return { partidos: nuevos, estadisticas: est };
+}
+
+// Quién es, entre los de su equipo, un jugador de 365Scores: el mismo nombre, el mismo apellido e inicial o un nombre dentro del otro («Vinícius Júnior», «Vinícius José»…). Si hay dos posibles, ninguno.
+export function mismoJugador(nombre, suyos) {
+  const w = limpio(nombre).split(' '); const con = (f) => suyos.filter((j) => f(limpio(j.jugador).split(' '))); const pruebas = [(y) => y.join(' ') === w.join(' '), (y) => y.at(-1) === w.at(-1) && y[0][0] === w[0][0], (y) => { const [a, b] = y.length < w.length ? [y, w] : [w, y]; return a.every((q) => b.includes(q)); }];
+  for (const f of pruebas) { const l = con(f); if (l.length) return l.length === 1 ? l[0] : null; } return null;
+}
+// jugadores: las filas que va a enseñar la web, con lo de ESPN. Lo rápido solo sube una cifra.
+export function ponerJugadores(partidos, jugadores, rapidos, ahora = Date.now()) {
+  const r = jugadores.map((j) => ({ ...j })); const de = new Map(rapidos.map((x) => [x.partido_id, x.datos]));
+  for (const p of partidos) {
+    const f = p.estado === 'en_juego' ? vale(de.get(p.id)?.s365, [p.goles_local ?? 0, p.goles_visitante ?? 0], ahora) : null; if (!f?.jugadores) continue; const lados = [p.local_id, p.visitante_id].map((id) => r.filter((j) => j.partido_id === p.id && j.equipo_id === id));
+    for (const x of f.jugadores) { const j = mismoJugador(x.n, lados[x.lado]); if (j) for (const [k, v] of Object.entries(x.s)) j[k] = Math.max(j[k] ?? 0, v); }
+  }
+  return r;
 }
 
 // ───────── lectura para los avisos ─────────

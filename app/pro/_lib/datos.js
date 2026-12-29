@@ -2,7 +2,7 @@
 import { avanceFutbol, barraFutbol, crearRegistro } from '../../../apps/pro-worker/src/futbol-motor.mjs';
 import { MERCADOS_RETIRADOS, TIPOS_VIGENTES, avanceJugador } from '../../../apps/pro-worker/src/futbol-mercados.mjs';
 import { DEPORTES_ESPN } from '../../../apps/pro-worker/src/espn-deportes.mjs';
-import { ponerRapido } from '../../../apps/pro-worker/src/futbol-rapido-calculo.mjs';
+import { ponerJugadores, ponerRapido } from '../../../apps/pro-worker/src/futbol-rapido-calculo.mjs';
 import { COLUMNAS_CUARTOS, MERCADOS as MERCADOS_NBA, cuartosSQL } from '../../../apps/pro-worker/src/nba-calculo.mjs';
 import { proPool } from './db.js';
 import { porCambio } from './directo.js';
@@ -277,7 +277,7 @@ const JUGADORES_FUTBOL = `SELECT jp.partido_id, jp.equipo_id, jp.jugador_id, j.n
 export async function detalleFutbol(partidoId) {
   const db = proPool(); const { rows: partidos } = await db.query(`${PARTIDOS_FUTBOL} WHERE p.id = $1`, [partidoId]); if (!partidos.length) return null;
   const [estadisticas, jugadores, rapidos] = await Promise.all([db.query(ESTADISTICAS_FUTBOL, [[partidoId]]), db.query(JUGADORES_FUTBOL, [[partidoId]]), rapidosDe(db, partidos)]);
-  const r = ponerRapido(partidos, estadisticas.rows, rapidos); return { deporte: 'futbol', partidos: r.partidos, ...await picksFutbol(db, r.partidos, r.estadisticas, jugadores.rows) };
+  const r = ponerRapido(partidos, estadisticas.rows, rapidos); return { deporte: 'futbol', partidos: r.partidos, ...await picksFutbol(db, r.partidos, r.estadisticas, ponerJugadores(partidos, jugadores.rows, rapidos)) };
 }
 async function datosFutbol(db, fechaPedida, solo = null) {
   const fecha = fechaPedida || fechaMadrid(new Date());
@@ -297,7 +297,7 @@ async function datosFutbol(db, fechaPedida, solo = null) {
     conCasa(db, 'futbol', partidos),
   ]);
   return {
-    deporte: 'futbol', fecha, ...ponerRapido(conTabla, estadisticas.rows, rapidos), jugadores: jugadores.rows,
+    deporte: 'futbol', fecha, ...ponerRapido(conTabla, estadisticas.rows, rapidos), jugadores: ponerJugadores(partidos, jugadores.rows, rapidos),
     recomendaciones: [], recomendacionesJugador: [], conteo: conteo.rows, encuentro: [], cuartos: [], resumen: resumen.rows, noCumplieron: [], generado: new Date().toISOString(),
   };
 }
