@@ -3041,10 +3041,10 @@ body {
 
 .legal-gate-overlay {
   position: fixed; inset: 0; z-index: 30000; display: flex; align-items: center; justify-content: center;
-  padding: 18px; background: rgba(0,0,0,.97); backdrop-filter: blur(14px);
+  padding: calc(18px + var(--letrero)) 18px 18px; background: rgba(0,0,0,.97); backdrop-filter: blur(14px);
 }
 .legal-gate-dialog {
-  width: min(100%, 560px); max-height: calc(100dvh - 36px); overflow-y: auto;
+  width: min(100%, 560px); max-height: calc(100dvh - 36px - var(--letrero)); overflow-y: auto;
   padding: 30px 26px 24px; border: 1px solid rgba(0,0,0,.25); border-radius: 24px;
   background: radial-gradient(circle at 50% -10%,rgba(0,0,0,.12),transparent 40%),#000;
   color: #ffffff; box-shadow: 0 28px 100px #000b; outline: none;
@@ -3109,3 +3109,11 @@ body {
 
 /* Toda la web usa la fuente de la tarjeta en vivo. */
 html, body, button, input, select, textarea, optgroup { font-family: var(--font-mono), 'JetBrains Mono', ui-monospace, monospace; }
+
+/* Letrero fijo arriba en todas las páginas. --letrero: lo que ocupa; todo lo que va pegado arriba o a pantalla completa le deja ese sitio. */
+:root { --letrero: calc(38px + env(safe-area-inset-top, 0px)); }
+.sin-conexion { position: fixed; top: 0; left: 0; right: 0; z-index: 40000; box-sizing: border-box; height: var(--letrero); padding-top: env(safe-area-inset-top, 0px); display: flex; align-items: center; justify-content: center; background: #c81e2b; color: #fff; font-size: 16px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; pointer-events: none; }
+body { padding-top: var(--letrero); }
+body:has(.pro-top) { padding-top: 0; }
+.planes-page { height: calc(100vh - var(--letrero)); height: calc(100dvh - var(--letrero)); }
+.login-page, .signup-page, .payment-status-page, .preference-page { min-height: calc(100vh - var(--letrero)); min-height: calc(100dvh - var(--letrero)); }

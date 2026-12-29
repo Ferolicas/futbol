@@ -62,6 +62,7 @@ export default async function RootLayout({ children }) {
   return (
     <html lang="es" className={`${jakarta.variable} ${jetbrainsMono.variable}`}>
       <body>
+        <div className="sin-conexion" role="status">Sin conexión</div>
         <Providers>
           {children}
         </Providers>
