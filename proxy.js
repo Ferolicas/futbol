@@ -89,11 +89,25 @@ async function verifySessionToken(token) {
   return null;
 }
 
+// Lo único que enseña la web: ninguna página llega a cargarse. Las rutas de /api siguen igual (app móvil, pagos, avisos).
+// 503: los buscadores lo toman como algo temporal y no quitan las páginas.
+const SIN_CONEXION = `<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#000000"><title>Sin conexión</title>
+<style>html,body{height:100%;margin:0;background:#000}body{display:grid;place-items:center;color:#fff;font:700 clamp(30px,9vw,64px)/1.2 system-ui,sans-serif;text-align:center}</style></head>
+<body><h1 style="margin:0;font:inherit">Sin conexión</h1></body></html>`;
+const sinConexion = () => new Response(SIN_CONEXION, { status: 503, headers: {
+  'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '3600',
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+} });
+// El propio servidor (check-web-release.cjs, en cada despliegue) sí ve las páginas, para seguir comprobándolas. De fuera se llega siempre con el dominio.
+const deDentro = (request) => /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(request.headers.get('host') ?? '');
+
 export async function proxy(request) {
   const { pathname } = request.nextUrl;
   if (csrfRejected(request)) {
     return Response.json({ error: 'Origen no permitido' }, { status: 403 });
   }
+  if (!deDentro(request) && pathname !== '/api' && !pathname.startsWith('/api/')) return sinConexion();
 
   const nonce = crypto.randomUUID().replaceAll('-', '');
   const csp = contentSecurityPolicy(nonce);
