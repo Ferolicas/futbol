@@ -28,8 +28,6 @@ const deHoy = (r, meta) => r.fija !== false && r.ahora != null && r.promedio != 
 const DE_MEDIO = /^(q[1-4]pts|h[12](pts|ast))$/; const acabaEnMedio = (m, deporte) => DE_MEDIO.test(m) || (deporte === 'ncaab' && m === 'pra') || !!DEPORTES_ESPN[deporte]?.medio;
 export const metaJugador = (r, deporte) => (DEPORTES_ESPN[deporte]?.mercados[r.mercado]?.fijo !== 1 && r.fija && (deHoy(r, r.escalon - 0.5) || acabaEnMedio(r.mercado, deporte)) ? r.escalon - 0.5 : Number(r.escalon));
 export const textoLinea = (r, deporte) => (DEPORTES_ESPN[deporte]?.mercados[r.mercado]?.fijo === 1 ? 'Sí' : `${metaJugador(r, deporte)}+`);
-// Rachas de una línea (rachas, lineas-fijas.mjs): la más larga, en cuántos partidos suele fallar y por cuál va. null si no las tiene.
-export const textoRachas = (r) => (r.racha_fallo == null ? null : `✅${r.racha_max} ❌${r.racha_fallo} 🛡️${r.racha}/${r.racha_fallo}`);
 // Lo que va debajo de una línea: el promedio de la temporada ("promedio 27.3"; en los hándicaps, la diferencia con el rival: "promedio +2.0"). En los picks de antes, con la línea sacada del promedio, cuánto por encima o por debajo de ella estaba y de qué promedio venía ("▲0.4", "19.3 → 15.4"). null si no se sabe. meta: la línea.
 const marcha = (r, meta, margen = false) => {
   if (r.ahora == null) return null; const n = (x) => (margen && x > 0 ? '+' : '') + x.toFixed(1); if (deHoy(r, meta)) return { sentido: 0, distancia: null, camino: `promedio ${n(r.promedio)}` };

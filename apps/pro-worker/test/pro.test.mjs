@@ -200,9 +200,9 @@ test('fútbol: cada equipo tiene una sola línea por mercado, la de justo debajo
   const p = lineasDe(20, liguilla(1)); const suya = (id) => p.find((x) => x.mercado_id === id); assert.equal(suya(16), undefined); assert.deepEqual([suya(4).linea, suya(4).promedio, suya(4).seleccion], [2.5, -2.2, 'Home +2.5']); // no marca ningún gol: sin línea de goles suya
 });
 test('fútbol: las rachas, lo cumplido y la marcha salen de sus partidos en orden; sin el dato, el partido no cuenta', async () => {
-  const { textoMarchaFutbol, textoRachas } = await import('../../../app/pro/textos.js'); const goles = [3, 0, 2, 2, 1, 2, 4]; const conEst = (n) => ({ est: [{ equipo_id: 1, corners: n, amarillas: 1, rojas: 0 }, { equipo_id: 2, corners: 1, amarillas: 1, rojas: 0 }] });
+  const { textoMarchaFutbol } = await import('../../../app/pro/textos.js'); const goles = [3, 0, 2, 2, 1, 2, 4]; const conEst = (n) => ({ est: [{ equipo_id: 1, corners: n, amarillas: 1, rojas: 0 }, { equipo_id: 2, corners: 1, amarillas: 1, rojas: 0 }] });
   const l = fl.lineasDeEquipo(1, goles.map((g, i) => reg(i, i + 1, 1, 2, g, 1, 0, 0, i < 2 ? {} : conEst(6))), true); const g = l.find((x) => x.mercado_id === 16);
-  assert.deepEqual([g.linea, g.de, g.cumplidos, g.promedio, g.ahora, textoRachas(g)], [1.5, 7, 5, 2, 2, '✅2 ❌2 🛡️2/2']); assert.deepEqual(textoMarchaFutbol(g), { sentido: 0, distancia: null, camino: 'promedio 2.0' });
+  assert.deepEqual([g.linea, g.de, g.cumplidos, g.promedio, g.ahora, g.racha_max, g.racha_fallo, g.racha], [1.5, 7, 5, 2, 2, 2, 2, 2]); assert.deepEqual(textoMarchaFutbol(g), { sentido: 0, distancia: null, camino: 'promedio 2.0' });
   assert.equal(l.find((x) => x.mercado_id === 57).de, 5); const h = l.find((x) => x.mercado_id === 4); assert.deepEqual([h.seleccion, textoMarchaFutbol(h).camino], ['Home -0.5', 'promedio +1.0']);
 });
 test('fútbol: cada competición y temporada va aparte, y con 0 partidos en ella cuenta la última de su liga', () => {
@@ -392,12 +392,11 @@ test('jugadores: sus líneas salen solo de sus partidos; sin jugada a jugada no 
   assert.ok(!l.ast && !l.td); assert.deepEqual(nba.lineasDe([]), []);
 });
 test('jugadores: rachas de una línea, la más larga, en cuántos suele fallar y por cuál va', async () => { const { rachas } = await import('../src/lineas-fijas.mjs');
-  const { textoRachas } = await import('../../../app/pro/textos.js');
   // Cada número, una racha cumplida que acaba en fallo; el último, los que lleva ahora.
-  const texto = (...n) => textoRachas(rachas(n.flatMap((x, i) => [...Array(x).fill(true), ...(i < n.length - 1 ? [false] : [])])));
-  assert.equal(texto(7, 4, 2), '✅7 ❌4 🛡️2/4'); assert.equal(texto(7, 4, 2, 0), '✅7 ❌2 🛡️0/2'); assert.equal(texto(7, 4, 2, 3), '✅7 ❌3 🛡️3/3'); assert.equal(texto(7, 4, 2, 4), '✅7 ❌4 🛡️4/4');
-  assert.equal(texto(1, 1, 12, 7, 2), '✅12 ❌7 🛡️2/7'); assert.equal(texto(3, 7, 0, 0, 0), '✅7 ❌0 🛡️0/0'); assert.equal(texto(3, 7, 0, 0, 1), '✅7 ❌1 🛡️1/1');
-  assert.equal(texto(5), '✅5 ❌5 🛡️5/5'); assert.equal(texto(0), '✅0 ❌0 🛡️0/0'); assert.equal(textoRachas({ racha_fallo: null }), null);
+  const van = (...n) => { const r = rachas(n.flatMap((x, i) => [...Array(x).fill(true), ...(i < n.length - 1 ? [false] : [])])); return [r.racha_max, r.racha_fallo, r.racha]; };
+  assert.deepEqual(van(7, 4, 2), [7, 4, 2]); assert.deepEqual(van(7, 4, 2, 0), [7, 2, 0]); assert.deepEqual(van(7, 4, 2, 3), [7, 3, 3]); assert.deepEqual(van(7, 4, 2, 4), [7, 4, 4]);
+  assert.deepEqual(van(1, 1, 12, 7, 2), [12, 7, 2]); assert.deepEqual(van(3, 7, 0, 0, 0), [7, 0, 0]); assert.deepEqual(van(3, 7, 0, 0, 1), [7, 1, 1]);
+  assert.deepEqual(van(5), [5, 5, 5]); assert.deepEqual(van(0), [0, 0, 0]);
 });
 test('jugadores: cómo está hoy frente a su línea y su promedio', async () => {
   const { textoMarcha } = await import('../../../app/pro/textos.js'); const h = (pts) => ({ pts, reb: 0, ast: 0, stl: 0, blk: 0, tpm: 0, con_partes: true, ...Object.fromEntries(nba.COLUMNAS_CUARTOS.map((c) => [c, 0])), q1_pts: pts });

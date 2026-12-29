@@ -8,7 +8,7 @@ import { afinidad, textoRol } from '../../apps/pro-worker/src/roles-texto.mjs';
 import { barraEncuentro, dibujarBarra } from './avance';
 import { DEPORTES } from './deportes';
 import { horaServidor, juntar, minutoSegundo, ponerHora } from './directo';
-import { AMBITO_TXT, BALONCESTO, CASA, HANDICAP_FUT, MERCADOS, binarios, hora, lineaEncuentro, metaJugador, nombreMercado, normalizarPick, parteNba, porJugador, pct, pestanaDe, signo, textoLinea, textoMarcha, textoMarchaEquipo, textoMarchaFutbol, textoOU, textoRachas, tituloEnc, tituloEncuentro } from './textos';
+import { AMBITO_TXT, BALONCESTO, CASA, HANDICAP_FUT, MERCADOS, binarios, hora, lineaEncuentro, metaJugador, nombreMercado, normalizarPick, parteNba, porJugador, pct, pestanaDe, signo, textoLinea, textoMarcha, textoMarchaEquipo, textoMarchaFutbol, textoOU, tituloEnc, tituloEncuentro } from './textos';
 import { titulos, texto } from './fonts';
 import Encabezado from './Encabezado';
 import Sumar from './Sumar';
@@ -133,14 +133,13 @@ const Barra = ({ ancho, texto, marca, clase }) => (
   </div>
 );
 
-// Un pick o una U, entero en una sola línea: "102+ P. 87% H. 10.6 ✅24/29 1.10"; una línea, con sus rachas y, en pequeño debajo, su promedio: "25.5+ ✅12 ❌7 🛡️2/7 1.36". La cuota, solo si la hay; si no es de Bet365, con el nombre de la casa.
-function Fila({ linea, marcha = null, ou = null, nombre = null, p, holgura = null, cumplidos = null, de, rachas = null, cuota = null, casa, barra = null, children }) {
+// Un pick o una U, entero en una sola línea: "102+ P. 87% H. 10.6 ✅24/29 1.10"; una línea, con su promedio en pequeño debajo: "25.5+ O:26.5 1.36". La cuota, solo si la hay; si no es de Bet365, con el nombre de la casa.
+function Fila({ linea, marcha = null, ou = null, nombre = null, p, holgura = null, cumplidos = null, de, cuota = null, casa, barra = null, children }) {
   return (
     <><div className="pro-fila-p">
       <b className="l pro-num">{linea}{marcha && <>{marcha.distancia && <small className={marcha.sentido > 0 ? 'sube' : marcha.sentido < 0 ? 'baja' : ''}>{marcha.distancia}</small>}{ou && <small className="ou">{ou}</small>}<small className="camino">{marcha.camino}</small></>}</b>{nombre && <span className="n">{nombre}</span>}{p !== null && <span className="p">P. {pct(p)}</span>}
       {holgura !== null && <span className="h">H. {holgura.toFixed(1)}</span>}
       {cumplidos !== null && <span className="c">✅{cumplidos}/{de}</span>}
-      {rachas && <span className="c">{rachas}</span>}
       {cuota !== null && <span className="q">{cuota.toFixed(2)}{casa && casa !== 'bet365' && <small>{CASA[casa]}</small>}</span>}
       <span className="pro-acc">{children}</span>
     </div>{barra && <Barra {...barra} />}</>
@@ -216,7 +215,7 @@ function Picks({ recs, partido, vacio, deporte = 'nba', menos = [] }) {
   const filas = ({ mercado, suyas, us = [] }) => {
     const H = (x) => (BINARIOS[mercado] ? null : x); const orden = (l) => [...l].sort((a, b) => prob(b) - prob(a) || PUESTO[a.mercado] - PUESTO[b.mercado]);
     return [...orden(suyas).map((r) => (
-      <Fila key={r.id} linea={BINARIOS[mercado] ? 'Sí' : textoLinea(r, deporte)} marcha={r.fija ? textoMarcha(r, deporte) : null} ou={textoOU(r)} nombre={r.fija ? DEFENSA[r.mercado] : null} p={r.fija ? null : prob(r)} holgura={r.esperado == null ? null : H(r.esperado - r.escalon + 0.5)} cumplidos={r.fija ? null : r.cumplidos} de={r.partidos_previos} rachas={r.fija ? textoRachas(r) : null} cuota={r.cuota} barra={barra(r, { modo: 'mas', valor: lleva(r), meta: BINARIOS[r.mercado] ?? metaJugador(r, deporte) })}>
+      <Fila key={r.id} linea={BINARIOS[mercado] ? 'Sí' : textoLinea(r, deporte)} marcha={r.fija ? textoMarcha(r, deporte) : null} ou={textoOU(r)} nombre={r.fija ? DEFENSA[r.mercado] : null} p={r.fija ? null : prob(r)} holgura={r.esperado == null ? null : H(r.esperado - r.escalon + 0.5)} cumplidos={r.fija ? null : r.cumplidos} de={r.partidos_previos} cuota={r.cuota} barra={barra(r, { modo: 'mas', valor: lleva(r), meta: BINARIOS[r.mercado] ?? metaJugador(r, deporte) })}>
         <Marca estado={r.estado} /><Sumar pick={normalizarPick(deporte, 'recomendaciones', r)} partido={partido} />
       </Fila>
     )), ...orden(us).map((u) => (
@@ -280,7 +279,7 @@ function Encuentro({ recs, partido, cuartos, vacio, deporte, mitades = false }) 
     const linea = Number(r.linea); const ok = valor === null ? null : m === 'ganador' ? valor > 0 : m === 'handicap' ? valor + linea > 0 : r.lado === 'over' ? valor > linea : valor < linea;
     const holgura = r.esperado == null ? null : m === 'handicap' ? r.esperado + linea : r.lado === 'over' ? r.esperado - linea : linea - r.esperado;
     return (
-      <Fila key={r.id} linea={lineaEncuentro(r)} marcha={r.fija ? textoMarchaEquipo(r) : null} ou={textoOU(r)} p={r.fija ? null : r.probabilidad} holgura={holgura} cumplidos={r.fija ? null : r.cumplidos} de={r.partidos_previos} rachas={r.fija ? textoRachas(r) : null} cuota={r.cuota} casa={r.casa} barra={empezado(partido) ? dibujarBarra(barraEncuentro(r, valor, deporte), r.estado) : null}>
+      <Fila key={r.id} linea={lineaEncuentro(r)} marcha={r.fija ? textoMarchaEquipo(r) : null} ou={textoOU(r)} p={r.fija ? null : r.probabilidad} holgura={holgura} cumplidos={r.fija ? null : r.cumplidos} de={r.partidos_previos} cuota={r.cuota} casa={r.casa} barra={empezado(partido) ? dibujarBarra(barraEncuentro(r, valor, deporte), r.estado) : null}>
         {r.estado !== 'activa' ? <Marca estado={r.estado} /> : partido.estado === 'en_juego' && ok !== null && <span className="pro-res-m activa">{ok ? 'Va bien' : 'Va mal'}</span>}
         <Sumar pick={normalizarPick(deporte, 'encuentro', r)} partido={partido} />
       </Fila>
@@ -571,7 +570,7 @@ function PicksFutbol({ recs, partido, ambito }) {
     return (
       <Grupo key={id} clave={`${lado}:${id}`} plegado={plegado} titulo={TITULO_FUT[id] ?? MERCADOS_FUT[id]?.nombre ?? id} nota={notaFut(filas.find((r) => r.estado !== 'anulada') ?? filas[0], partido, lado)}>
         {filas.map((r) => (
-          <Fila key={r.id} linea={lineaFut(r, partido)} marcha={r.fija ? textoMarchaFutbol(r) : null} p={r.fija ? null : r.probabilidad} holgura={holguraFut(r)} cumplidos={r.cumplidos_de ? r.cumplidos : null} de={r.cumplidos_de} rachas={r.fija ? textoRachas(r) : null} barra={empezado(partido) ? dibujarBarra(r.barra ?? { modo: 'bin', valor: null }, r.estado) : null}>
+          <Fila key={r.id} linea={lineaFut(r, partido)} marcha={r.fija ? textoMarchaFutbol(r) : null} p={r.fija ? null : r.probabilidad} holgura={holguraFut(r)} cumplidos={r.cumplidos_de ? r.cumplidos : null} de={r.cumplidos_de} barra={empezado(partido) ? dibujarBarra(r.barra ?? { modo: 'bin', valor: null }, r.estado) : null}>
             <ComoVa r={r} partido={partido} /><Sumar pick={normalizarPick('futbol', 'recomendaciones', r, partido)} partido={partido} />
           </Fila>
         ))}
@@ -614,7 +613,7 @@ function PicksJugadoresFut({ recs, partido }) {
             {grupos.map((g) => (
               <Grupo key={g.mercado} clave={`${j.jugador_id}:${g.mercado}`} plegado={plegado} titulo={nombreMercadoFutbol(g.mercado)} nota={notaFut(g.suyas[0], partido)}>
                 {g.suyas.map((r) => (
-                  <Fila key={r.id} linea={CON_NUMERO.has(r.mercado_id) ? `${r.linea}+` : 'Sí'} marcha={r.fija ? textoMarchaFutbol(r) : null} p={r.fija ? null : r.frecuencia} holgura={r.esperado == null ? null : r.esperado - r.linea + 0.5} cumplidos={r.fija ? null : r.cumplidos} de={r.partidos_previos} rachas={r.fija ? textoRachas(r) : null} barra={empezado(partido) ? dibujarBarra({ modo: 'mas', valor: r.avance?.valor ?? 0, meta: Number(r.linea) }, r.estado) : null}>
+                  <Fila key={r.id} linea={CON_NUMERO.has(r.mercado_id) ? `${r.linea}+` : 'Sí'} marcha={r.fija ? textoMarchaFutbol(r) : null} p={r.fija ? null : r.frecuencia} holgura={r.esperado == null ? null : r.esperado - r.linea + 0.5} cumplidos={r.fija ? null : r.cumplidos} de={r.partidos_previos} barra={empezado(partido) ? dibujarBarra({ modo: 'mas', valor: r.avance?.valor ?? 0, meta: Number(r.linea) }, r.estado) : null}>
                     <ComoVa r={r} partido={partido} /><Sumar pick={normalizarPick('futbol', 'recomendacionesJugador', r)} partido={partido} />
                   </Fila>
                 ))}

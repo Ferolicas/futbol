@@ -100,11 +100,11 @@ const conU = (filas) => filas.filter((f) => f.aciertos + f.fallos + f.anuladas +
 // Picks de NCAAB que se ven. $1 = cuota mínima (CUOTA_MINIMA_UI en equipos, CUOTA_MINIMA_NBA_JUGADORES en jugadores) y $2 = ids de partidos.
 const ENCUENTRO_NCAAB = (donde = '') => `WITH ${mostradasEquipoCTE(true, 'ncaab_')}
   SELECT r.id, r.partido_id, r.equipo_id, e.abreviatura AS equipo_abr, e.logo AS equipo_logo, r.mercado, r.ambito, r.lado, r.linea,
-         r.partidos_previos, r.cumplidos, r.frecuencia, r.probabilidad, r.fija, r.racha_max, r.racha_fallo, r.racha, r.promedio, r.ahora, r.ou, r.ou_linea, r.esperado, r.jugaron_ayer, r.cuota, c.fuente AS casa, r.valor, r.estado, r.valor_real
+         r.partidos_previos, r.cumplidos, r.frecuencia, r.probabilidad, r.fija, r.promedio, r.ahora, r.ou, r.ou_linea, r.esperado, r.jugaron_ayer, r.cuota, c.fuente AS casa, r.valor, r.estado, r.valor_real
   FROM eq_mostradas r LEFT JOIN ncaab_equipos e ON e.id = r.equipo_id LEFT JOIN ncaab_cuotas c ON c.id = r.cuota_id ${donde}
   ORDER BY r.mercado, r.ambito, r.linea`;
 const JUGADORES_NCAAB = (donde = '') => `WITH ${mostradasCTE(true, { ...CTE_NCAAB_JUGADORES, minima: '$1' })}
-  SELECT r.id, r.partido_id, r.jugador_id, j.nombre AS jugador, r.mercado, r.escalon, r.partidos_previos, r.cumplidos, r.frecuencia, r.probabilidad, r.fija, r.racha_max, r.racha_fallo, r.racha, r.promedio, r.ahora, r.ou, r.ou_linea, r.esperado, r.cuota, r.valor, r.estado, r.valor_real, r.motivo,
+  SELECT r.id, r.partido_id, r.jugador_id, j.nombre AS jugador, r.mercado, r.escalon, r.partidos_previos, r.cumplidos, r.frecuencia, r.probabilidad, r.fija, r.promedio, r.ahora, r.ou, r.ou_linea, r.esperado, r.cuota, r.valor, r.estado, r.valor_real, r.motivo,
          jp.minutos, jp.pts, jp.reb, jp.ast, jp.stl, jp.blk, jp.tpm, ${COLUMNAS_CUARTOS.map((c) => `q.${c}`).join(', ')}
   FROM mostradas r JOIN ncaab_jugadores j ON j.id = r.jugador_id
   LEFT JOIN ncaab_jugador_partido jp ON jp.partido_id = r.partido_id AND jp.jugador_id = r.jugador_id
@@ -192,7 +192,7 @@ async function datosEspn(db, deporte, fecha, solo = null) {
     db.query('SELECT partido_id, equipo_id, periodo, puntos FROM dep_partido_periodos WHERE deporte = $2 AND partido_id = ANY($1) ORDER BY periodo', [ids, deporte]),
     db.query(
       `WITH ${cte(true)}
-       SELECT r.id, r.partido_id, r.jugador_id, j.nombre AS jugador, r.mercado, r.escalon, r.partidos_previos, r.cumplidos, r.frecuencia, r.fija, r.racha_max, r.racha_fallo, r.racha, r.promedio, r.ahora, r.ou, r.ou_linea, r.cuota, r.valor, r.esperado::float8 AS esperado, r.estado, r.valor_real, jp.stats
+       SELECT r.id, r.partido_id, r.jugador_id, j.nombre AS jugador, r.mercado, r.escalon, r.partidos_previos, r.cumplidos, r.frecuencia, r.fija, r.promedio, r.ahora, r.ou, r.ou_linea, r.cuota, r.valor, r.esperado::float8 AS esperado, r.estado, r.valor_real, jp.stats
        FROM mostradas r JOIN dep_jugadores j ON j.deporte = r.deporte AND j.id = r.jugador_id
        LEFT JOIN dep_jugador_partido jp ON jp.deporte = r.deporte AND jp.partido_id = r.partido_id AND jp.jugador_id = r.jugador_id
        ORDER BY j.nombre, r.mercado, r.cuota`, [CUOTA_MINIMA_UI, ids]),
@@ -213,7 +213,7 @@ async function datosEspn(db, deporte, fecha, solo = null) {
     db.query(
       `WITH ${mostradasEquipoDepCTE(deporte, true)}
        SELECT r.id, r.partido_id, r.equipo_id, e.abreviatura AS equipo_abr, e.logo AS equipo_logo, r.mercado, r.ambito, r.lado, r.linea, r.partidos_previos, r.cumplidos,
-              r.fija, r.racha_max, r.racha_fallo, r.racha, r.promedio, r.ahora, r.ou, r.ou_linea, r.cuota, c.casa, r.estado, r.valor_real
+              r.fija, r.promedio, r.ahora, r.ou, r.ou_linea, r.cuota, c.casa, r.estado, r.valor_real
        FROM eq_mostradas r JOIN dep_equipos e ON e.deporte = r.deporte AND e.id = r.equipo_id LEFT JOIN dep_cuotas_equipo c ON c.id = r.cuota_id WHERE $1::numeric IS NOT NULL
        ORDER BY r.mercado, r.ambito, r.linea`, [CUOTA_MINIMA_UI, ids]),
   ]);
@@ -238,7 +238,7 @@ const PARTIDOS_FUTBOL = `SELECT p.id, p.inicio, p.estado, p.estado_api, p.minuto
      JOIN fut_competiciones c ON c.id = p.competicion_id`;
 // Picks de fútbol que se ven: los de equipo de los tipos y mercados vigentes y los de jugador, menos las líneas que dejaron de serlo.
 const EQUIPO_FUTBOL = `r.estado <> 'sin_valor' AND r.tipo IN (${TIPOS_VIGENTES.map((t) => `'${t}'`).join(',')}) AND r.mercado_id NOT IN (${MERCADOS_RETIRADOS.join(',')})`; const JUGADOR_FUTBOL = `r.estado <> 'sin_valor'`;
-const FIJA_FUTBOL = 'r.fija, r.racha_max, r.racha_fallo, r.racha, r.promedio, r.ahora';
+const FIJA_FUTBOL = 'r.fija, r.promedio, r.ahora';
 // Los picks de unos partidos, con lo que lleva cada uno (avance) en los que están en juego o terminados.
 async function picksFutbol(db, partidos, estadisticas, jugadores) {
   const ids = partidos.map((p) => p.id);
@@ -318,7 +318,7 @@ async function datosNba(db, fecha, solo = null) {
     db.query(
       `WITH ${mostradasCTE(true, { ...CTE_NBA_JUGADORES, minima: '$1' })}
        SELECT r.id, r.partido_id, r.jugador_id, j.nombre AS jugador, r.mercado, r.escalon, r.partidos_previos,
-              r.cumplidos, r.frecuencia, r.probabilidad, r.fija, r.racha_max, r.racha_fallo, r.racha, r.promedio, r.ahora, r.ou, r.ou_linea, r.esperado, r.cuota, r.valor, r.estado, r.valor_real, r.motivo,
+              r.cumplidos, r.frecuencia, r.probabilidad, r.fija, r.promedio, r.ahora, r.ou, r.ou_linea, r.esperado, r.cuota, r.valor, r.estado, r.valor_real, r.motivo,
               jp.minutos, jp.pts, jp.reb, jp.ast, jp.stl, jp.blk, jp.tpm, ${COLUMNAS_CUARTOS.map((c) => `q.${c}`).join(', ')}
        FROM mostradas r JOIN jugadores j ON j.id = r.jugador_id
        LEFT JOIN jugador_partido jp ON jp.partido_id = r.partido_id AND jp.jugador_id = r.jugador_id
@@ -353,7 +353,7 @@ async function datosNba(db, fecha, solo = null) {
     db.query(
       `WITH ${mostradasEquipoCTE(true)}
        SELECT r.id, r.partido_id, r.equipo_id, e.abreviatura AS equipo_abr, e.logo AS equipo_logo, r.mercado, r.ambito, r.lado, r.linea,
-              r.partidos_previos, r.cumplidos, r.frecuencia, r.probabilidad, r.fija, r.racha_max, r.racha_fallo, r.racha, r.promedio, r.ahora, r.ou, r.ou_linea, r.esperado, r.jugaron_ayer, r.cuota, c.fuente AS casa, r.valor, r.estado, r.valor_real
+              r.partidos_previos, r.cumplidos, r.frecuencia, r.probabilidad, r.fija, r.promedio, r.ahora, r.ou, r.ou_linea, r.esperado, r.jugaron_ayer, r.cuota, c.fuente AS casa, r.valor, r.estado, r.valor_real
        FROM eq_mostradas r LEFT JOIN equipos e ON e.id = r.equipo_id LEFT JOIN cuotas c ON c.id = r.cuota_id
        ORDER BY r.mercado, r.ambito, r.linea`, [CUOTA_MINIMA_UI, ids]),
     solo ? NADA : db.query(resumenU('nba_menos')),
